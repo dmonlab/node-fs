@@ -12,10 +12,12 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,9 +25,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -43,7 +45,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
@@ -54,15 +55,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dmonlab.lattice.R
 import com.dmonlab.lattice.data.db.RemoteConnectionEntity
@@ -350,7 +354,7 @@ private fun rootPathSupporting(type: RemoteType): String = when (type) {
     RemoteType.CLOUD -> ""
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun ConnectionEditorDialog(
     initialDraft: ConnectionDraft,
@@ -364,6 +368,10 @@ private fun ConnectionEditorDialog(
     val context = LocalContext.current
     val validation = validateConnectionDraft(draft)
     val isEditing = initialDraft.id != null
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
+    val focusManager = LocalFocusManager.current
+    val nextAction = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) })
+    val doneAction = KeyboardActions(onDone = { focusManager.clearFocus() })
 
     val cloudPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
@@ -382,287 +390,419 @@ private fun ConnectionEditorDialog(
         viewModel.clearTest()
     }
 
-    AlertDialog(
+    Dialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (isEditing) "Edit connection" else "New connection") },
-        text = {
-            Column(
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.surface,
+        ) {
+            Scaffold(
                 modifier = Modifier
-                    .verticalScroll(rememberScrollState())
-                    .heightIn(max = 560.dp),
-            ) {
-                Text(
-                    text = "Connection type",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(6.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    RemoteType.entries.forEach { type ->
-                        FilterChip(
-                            selected = draft.type == type,
-                            onClick = {
-                                if (draft.type != type) {
-                                    update(
-                                        draft.copy(
-                                            type = type,
-                                            host = if (type == RemoteType.CLOUD) "" else draft.host,
-                                            port = "",
-                                            username = if (type == RemoteType.CLOUD) "" else draft.username,
-                                            password = if (type == RemoteType.CLOUD) "" else draft.password,
-                                            rootPath = defaultRootPath(type),
-                                            useTls = true,
-                                        ),
-                                    )
-                                }
-                            },
-                            label = { Text(type.label) },
-                        )
-                    }
-                }
-                Text(
-                    text = draft.type.tagline,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(10.dp))
-
-                OutlinedTextField(
-                    value = draft.name,
-                    onValueChange = { update(draft.copy(name = it)) },
-                    label = { Text("Connection name") },
-                    placeholder = { Text("e.g., Home NAS") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(8.dp))
-
-                if (draft.type == RemoteType.CLOUD) {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                LatticeIconTile(
-                                    icon = R.drawable.ic_cloud,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    size = 40.dp,
-                                    iconSize = 22.dp,
-                                    shape = RoundedCornerShape(13.dp),
-                                )
-                                Spacer(Modifier.width(10.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("Cloud folder", style = MaterialTheme.typography.titleSmall)
-                                    Text(
-                                        text = if (draft.rootPath.isBlank()) {
-                                            "No folder linked yet"
-                                        } else {
-                                            Uri.decode(draft.rootPath).substringAfterLast('/').ifBlank { "Folder linked" }
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.height(10.dp))
-                            FilledTonalButton(
-                                onClick = { cloudPicker.launch(null) },
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Icon(painter = painterResource(R.drawable.ic_folder), contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(if (draft.rootPath.isBlank()) "Choose cloud folder" else "Change folder")
-                            }
-                            cloudPickError?.let { message ->
-                                Spacer(Modifier.height(6.dp))
-                                Text(
-                                    text = message,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.error,
-                                )
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = typeHelper(RemoteType.CLOUD),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else {
-                    OutlinedTextField(
-                        value = draft.host,
-                        onValueChange = { update(draft.copy(host = it)) },
-                        label = { Text("Host or IP address") },
-                        placeholder = { Text("nas.local or 192.168.1.20") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        OutlinedTextField(
-                            value = draft.username,
-                            onValueChange = { update(draft.copy(username = it)) },
-                            label = { Text("Username") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1.5f),
-                        )
-                        OutlinedTextField(
-                            value = draft.port,
-                            onValueChange = { value -> if (value.length <= 5 && value.all { it.isDigit() }) update(draft.copy(port = value)) },
-                            label = { Text("Port") },
-                            placeholder = { Text(effectivePort(draft.type, "", draft.useTls).toString()) },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = draft.password,
-                        onValueChange = { update(draft.copy(password = it)) },
-                        label = { Text("Password") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        supportingText = {
-                            Text(
-                                if (isEditing) "Leave blank to keep the saved password." else "Stored encrypted with the Android Keystore.",
-                            )
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    if (draft.type == RemoteType.WEBDAV) {
-                        Spacer(Modifier.height(2.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Use HTTPS", style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    "Turn off only for a local HTTP WebDAV server.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Switch(
-                                checked = draft.useTls,
-                                onCheckedChange = { checked ->
-                                    val keepPort = if (draft.port.trim() in setOf("", "80", "443")) "" else draft.port
-                                    update(draft.copy(useTls = checked, port = keepPort))
-                                },
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = draft.rootPath,
-                        onValueChange = { update(draft.copy(rootPath = it)) },
-                        label = { Text(if (draft.type == RemoteType.SMB) "Share and start folder" else "Start folder") },
-                        placeholder = {
-                            Text(
-                                when (draft.type) {
-                                    RemoteType.SMB -> "media/Photos"
-                                    RemoteType.SFTP -> "/home/you"
-                                    RemoteType.WEBDAV -> "/remote.php/dav/files/you"
-                                    else -> "/"
-                                },
-                            )
-                        },
-                        singleLine = true,
-                        supportingText = { Text(rootPathSupporting(draft.type)) },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = typeHelper(draft.type),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                if (attempted && validation != null) {
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = validation,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        fontWeight = FontWeight.Medium,
-                    )
-                }
-
-                if (testState.testing || testState.message != null) {
-                    Spacer(Modifier.height(10.dp))
-                    val success = testState.success
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = when (success) {
-                            true -> MaterialTheme.colorScheme.primaryContainer
-                            false -> MaterialTheme.colorScheme.errorContainer
-                            null -> MaterialTheme.colorScheme.surfaceContainerHigh
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (testState.testing) {
-                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.5.dp)
-                            } else {
+                    .fillMaxSize()
+                    .nestedScroll(scrollBehavior.nestedScrollConnection)
+                    .imePadding(),
+                containerColor = MaterialTheme.colorScheme.surface,
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                topBar = {
+                    LargeTopAppBar(
+                        title = { Text(if (isEditing) "Edit connection" else "New connection") },
+                        navigationIcon = {
+                            IconButton(onClick = onDismiss) {
                                 Icon(
-                                    painter = painterResource(if (success == true) R.drawable.ic_check else R.drawable.ic_info),
+                                    painter = painterResource(R.drawable.ic_close),
+                                    contentDescription = "Close",
+                                )
+                            }
+                        },
+                        scrollBehavior = scrollBehavior,
+                    )
+                },
+                bottomBar = {
+                    Surface(color = MaterialTheme.colorScheme.surface) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .navigationBarsPadding()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            FilledTonalButton(
+                                onClick = {
+                                    attempted = true
+                                    if (validation == null) viewModel.testConnection(draft)
+                                },
+                                enabled = !testState.testing,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                if (testState.testing) {
+                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.5.dp)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Testing…")
+                                } else {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_refresh),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Test")
+                                }
+                            }
+                            Button(
+                                onClick = {
+                                    attempted = true
+                                    if (validation == null) viewModel.saveConnection(draft)
+                                },
+                                enabled = !testState.testing,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_check),
                                     contentDescription = null,
-                                    tint = if (success == true) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onErrorContainer,
                                     modifier = Modifier.size(18.dp),
                                 )
+                                Spacer(Modifier.width(8.dp))
+                                Text(if (isEditing) "Save changes" else "Save")
                             }
-                            Spacer(Modifier.width(8.dp))
+                        }
+                    }
+                },
+            ) { padding ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(padding)
+                        .verticalScroll(rememberScrollState())
+                        .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(28.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
                             Text(
-                                text = testState.message ?: "Testing connection…",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = when (success) {
-                                    true -> MaterialTheme.colorScheme.onPrimaryContainer
-                                    false -> MaterialTheme.colorScheme.onErrorContainer
-                                    null -> MaterialTheme.colorScheme.onSurfaceVariant
-                                },
+                                text = "Connection type",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            Spacer(Modifier.height(8.dp))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                RemoteType.entries.forEach { type ->
+                                    FilterChip(
+                                        selected = draft.type == type,
+                                        onClick = {
+                                            if (draft.type != type) {
+                                                update(
+                                                    draft.copy(
+                                                        type = type,
+                                                        host = if (type == RemoteType.CLOUD) "" else draft.host,
+                                                        port = "",
+                                                        username = if (type == RemoteType.CLOUD) "" else draft.username,
+                                                        password = if (type == RemoteType.CLOUD) "" else draft.password,
+                                                        rootPath = defaultRootPath(type),
+                                                        useTls = true,
+                                                    ),
+                                                )
+                                            }
+                                        },
+                                        label = { Text(type.label) },
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = draft.type.tagline,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = draft.name,
+                        onValueChange = { update(draft.copy(name = it)) },
+                        label = { Text("Connection name") },
+                        placeholder = { Text("e.g., Home NAS") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        keyboardActions = nextAction,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    if (draft.type == RemoteType.CLOUD) {
+                        Surface(
+                            shape = RoundedCornerShape(24.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    LatticeIconTile(
+                                        icon = R.drawable.ic_cloud,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        size = 44.dp,
+                                        iconSize = 24.dp,
+                                        shape = RoundedCornerShape(14.dp),
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Cloud folder", style = MaterialTheme.typography.titleMedium)
+                                        Text(
+                                            text = if (draft.rootPath.isBlank()) {
+                                                "No folder linked yet"
+                                            } else {
+                                                Uri.decode(draft.rootPath).substringAfterLast('/').ifBlank { "Folder linked" }
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(12.dp))
+                                FilledTonalButton(
+                                    onClick = { cloudPicker.launch(null) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Icon(painter = painterResource(R.drawable.ic_folder), contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(if (draft.rootPath.isBlank()) "Choose cloud folder" else "Change folder")
+                                }
+                                cloudPickError?.let { message ->
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        text = message,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                            }
+                        }
+                        EditorInfoCard(typeHelper(RemoteType.CLOUD))
+                    } else {
+                        OutlinedTextField(
+                            value = draft.host,
+                            onValueChange = { update(draft.copy(host = it)) },
+                            label = { Text("Host or IP address") },
+                            placeholder = { Text("nas.local or 192.168.1.20") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                            keyboardActions = nextAction,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            OutlinedTextField(
+                                value = draft.username,
+                                onValueChange = { update(draft.copy(username = it)) },
+                                label = { Text("Username") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(16.dp),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                keyboardActions = nextAction,
+                                modifier = Modifier.weight(1.5f),
+                            )
+                            OutlinedTextField(
+                                value = draft.port,
+                                onValueChange = { value -> if (value.length <= 5 && value.all { it.isDigit() }) update(draft.copy(port = value)) },
+                                label = { Text("Port") },
+                                placeholder = { Text(effectivePort(draft.type, "", draft.useTls).toString()) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(16.dp),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+                                keyboardActions = nextAction,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        OutlinedTextField(
+                            value = draft.password,
+                            onValueChange = { update(draft.copy(password = it)) },
+                            label = { Text("Password") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = doneAction,
+                            supportingText = {
+                                Text(
+                                    if (isEditing) "Leave blank to keep the saved password." else "Stored encrypted with the Android Keystore.",
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        if (draft.type == RemoteType.WEBDAV) {
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Use HTTPS", style = MaterialTheme.typography.titleSmall)
+                                        Text(
+                                            "Turn off only for a local HTTP WebDAV server.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    Switch(
+                                        checked = draft.useTls,
+                                        onCheckedChange = { checked ->
+                                            val keepPort = if (draft.port.trim() in setOf("", "80", "443")) "" else draft.port
+                                            update(draft.copy(useTls = checked, port = keepPort))
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                        OutlinedTextField(
+                            value = draft.rootPath,
+                            onValueChange = { update(draft.copy(rootPath = it)) },
+                            label = { Text(if (draft.type == RemoteType.SMB) "Share and start folder" else "Start folder") },
+                            placeholder = {
+                                Text(
+                                    when (draft.type) {
+                                        RemoteType.SMB -> "media/Photos"
+                                        RemoteType.SFTP -> "/home/you"
+                                        RemoteType.WEBDAV -> "/remote.php/dav/files/you"
+                                        else -> "/"
+                                    },
+                                )
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = doneAction,
+                            supportingText = { Text(rootPathSupporting(draft.type)) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        EditorInfoCard(typeHelper(draft.type))
+                    }
+
+                    if (attempted && validation != null) {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_info),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = validation,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+
+                    if (testState.testing || testState.message != null) {
+                        val success = testState.success
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = when (success) {
+                                true -> MaterialTheme.colorScheme.primaryContainer
+                                false -> MaterialTheme.colorScheme.errorContainer
+                                null -> MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (testState.testing) {
+                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.5.dp)
+                                } else {
+                                    Icon(
+                                        painter = painterResource(if (success == true) R.drawable.ic_check else R.drawable.ic_info),
+                                        contentDescription = null,
+                                        tint = if (success == true) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = testState.message ?: "Testing connection…",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = when (success) {
+                                        true -> MaterialTheme.colorScheme.onPrimaryContainer
+                                        false -> MaterialTheme.colorScheme.onErrorContainer
+                                        null -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
                         }
                     }
                 }
             }
-        },
-        confirmButton = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(
-                    onClick = {
-                        attempted = true
-                        if (validation == null) viewModel.testConnection(draft)
-                    },
-                    enabled = !testState.testing,
-                ) { Text(if (testState.testing) "Testing…" else "Test") }
-                Spacer(Modifier.width(4.dp))
-                Button(
-                    onClick = {
-                        attempted = true
-                        if (validation == null) viewModel.saveConnection(draft)
-                    },
-                    enabled = !testState.testing,
-                ) { Text("Save") }
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        },
-    )
+        }
+    }
+}
+
+@Composable
+private fun EditorInfoCard(text: String) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_info),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
 }
