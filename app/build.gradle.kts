@@ -8,24 +8,25 @@ plugins {
 }
 
 android {
-    namespace = "com.dmonlab.lattice"
+    namespace = "com.dmonlab.nodefs"
     compileSdk = 37
     compileSdkMinor = 1
 
     defaultConfig {
-        applicationId = "com.dmonlab.lattice"
+        applicationId = "com.dmonlab.nodefs"
         minSdk = 26
         targetSdk = 37
         versionCode = 1
         versionName = "1.0.0"
     }
 
-    // Optional release signing: `keystore.properties` is kept outside the repo at
-    // ~/.android-keystores/lattice-files.properties (falling back to the project root for
-    // local convenience). It holds storeFile, storePassword, keyAlias and keyPassword.
+    // Optional release signing: all official DMonLab release packages share the
+    // Channeler release keystore configured by ~/.android-keystores/keystore.properties
+    // (falling back to the project root for local convenience). It holds storeFile,
+    // storePassword, keyAlias and keyPassword.
     // When it is absent, release builds stay unsigned (debug builds are unaffected).
     val keystorePropertiesFile = listOf(
-        File(System.getProperty("user.home"), ".android-keystores/lattice-files.properties"),
+        File(System.getProperty("user.home"), ".android-keystores/keystore.properties"),
         rootProject.file("keystore.properties"),
     ).firstOrNull { it.exists() }
     val keystoreProperties = Properties().apply {

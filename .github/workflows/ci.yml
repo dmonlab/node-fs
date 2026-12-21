@@ -55,7 +55,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: lattice-files-artifacts
+          name: node-fs-artifacts
           if-no-files-found: ignore
           retention-days: 14
           path: |

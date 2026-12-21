@@ -4,7 +4,7 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Folder silhouette with the outer lattice hexagon cut out (matches the launcher icon). -->
+    <!-- Folder silhouette with the outer hexagon cut out (matches the launcher icon). -->
     <path
         android:fillColor="#FFFFFF"
         android:fillType="evenOdd"

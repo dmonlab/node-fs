@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Periwinkle sampled from the Lattice icon; the folder mark sits at 54dp in the 108dp adaptive canvas. -->
-    <color name="lattice_launcher_background">#C6D1FA</color>
-    <color name="lattice_window_background">#FAF8FF</color>
+    <!-- Periwinkle sampled from the Node FS icon; the folder mark sits at 54dp in the 108dp adaptive canvas. -->
+    <color name="nodefs_launcher_background">#C6D1FA</color>
+    <color name="nodefs_window_background">#FAF8FF</color>
 </resources>

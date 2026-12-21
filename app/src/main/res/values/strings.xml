@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Lattice Files</string>
-    <string name="open_with_label">Open with Lattice Files</string>
-    <string name="share_to_label">Save to Lattice Files</string>
+    <string name="app_name">Node FS</string>
+    <string name="open_with_label">Open with Node FS</string>
+    <string name="share_to_label">Save to Node FS</string>
 </resources>

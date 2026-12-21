@@ -1,0 +1,305 @@
+package com.dmonlab.nodefs.ui.settings
+
+import android.os.Build
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.dmonlab.nodefs.AppContainer
+import com.dmonlab.nodefs.BuildConfig
+import com.dmonlab.nodefs.R
+import com.dmonlab.nodefs.data.StorageAccess
+import com.dmonlab.nodefs.data.model.AppSettings
+import com.dmonlab.nodefs.data.model.SortDirection
+import com.dmonlab.nodefs.data.model.SortField
+import com.dmonlab.nodefs.data.model.SortOrder
+import com.dmonlab.nodefs.data.model.ThemeMode
+import com.dmonlab.nodefs.data.model.ViewMode
+import com.dmonlab.nodefs.ui.components.BackIconButton
+import com.dmonlab.nodefs.ui.components.NodeFsBrandMark
+import com.dmonlab.nodefs.ui.components.NodeFsIconTile
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun SettingsScreen(
+    container: AppContainer,
+    onBack: () -> Unit,
+) {
+    val settings by container.settingsStore.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var accessGranted by remember { mutableStateOf(StorageAccess.hasFullAccess(context)) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) accessGranted = StorageAccess.hasFullAccess(context)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    fun openAccessSettings() {
+        val intent = StorageAccess.settingsIntent(context)
+        val launched = intent != null && runCatching { context.startActivity(intent) }.isSuccess
+        if (!launched) StorageAccess.fallbackSettingsIntent()?.let { fallback -> runCatching { context.startActivity(fallback) } }
+    }
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        topBar = {
+            TopAppBar(
+                title = { Text("Settings") },
+                navigationIcon = { BackIconButton(onClick = onBack) },
+            )
+        },
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = padding.calculateTopPadding()),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 36.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item(key = "appearance") {
+                SettingsSection(title = "Appearance") {
+                    Text("Theme", style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(6.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        ThemeMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = settings.themeMode == mode,
+                                onClick = { scope.launch { container.settingsStore.setThemeMode(mode) } },
+                                label = { Text(mode.label) },
+                            )
+                        }
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Dynamic color", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                    "Follow the wallpaper palette when available."
+                                } else {
+                                    "Available on Android 12 and newer. Node FS uses its navy, periwinkle and coral palette here."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Switch(
+                            checked = settings.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+                            onCheckedChange = { enabled -> scope.launch { container.settingsStore.setDynamicColor(enabled) } },
+                            enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+                        )
+                    }
+                }
+            }
+
+            item(key = "browsing") {
+                SettingsSection(title = "Browsing defaults") {
+                    Text("Layout", style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(6.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = settings.viewMode == ViewMode.LIST,
+                            onClick = { scope.launch { container.settingsStore.setViewMode(ViewMode.LIST) } },
+                            label = { Text("List") },
+                            leadingIcon = {
+                                Icon(painter = painterResource(R.drawable.ic_list), contentDescription = null, modifier = Modifier.size(18.dp))
+                            },
+                        )
+                        FilterChip(
+                            selected = settings.viewMode == ViewMode.GRID,
+                            onClick = { scope.launch { container.settingsStore.setViewMode(ViewMode.GRID) } },
+                            label = { Text("Grid") },
+                            leadingIcon = {
+                                Icon(painter = painterResource(R.drawable.ic_grid), contentDescription = null, modifier = Modifier.size(18.dp))
+                            },
+                        )
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+                    Text("Sort by", style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(6.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        SortField.entries.forEach { field ->
+                            FilterChip(
+                                selected = settings.sortOrder.field == field,
+                                onClick = {
+                                    scope.launch {
+                                        container.settingsStore.setSortOrder(
+                                            SortOrder(field = field, direction = settings.sortOrder.direction),
+                                        )
+                                    }
+                                },
+                                label = { Text(field.label) },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text("Direction", style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(6.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = settings.sortOrder.direction == SortDirection.ASCENDING,
+                            onClick = {
+                                scope.launch {
+                                    container.settingsStore.setSortOrder(settings.sortOrder.copy(direction = SortDirection.ASCENDING))
+                                }
+                            },
+                            label = { Text("Ascending") },
+                        )
+                        FilterChip(
+                            selected = settings.sortOrder.direction == SortDirection.DESCENDING,
+                            onClick = {
+                                scope.launch {
+                                    container.settingsStore.setSortOrder(settings.sortOrder.copy(direction = SortDirection.DESCENDING))
+                                }
+                            },
+                            label = { Text("Descending") },
+                        )
+                    }
+                }
+            }
+
+            item(key = "storage") {
+                SettingsSection(title = "Storage & privacy") {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        NodeFsIconTile(
+                            icon = R.drawable.ic_lock,
+                            tint = if (accessGranted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                            size = 42.dp,
+                            iconSize = 22.dp,
+                            shape = RoundedCornerShape(14.dp),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("All files access", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = if (accessGranted) "Granted — local file actions are available." else "Not granted — browsing and queue actions are limited.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (!accessGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            TextButton(onClick = { openAccessSettings() }) { Text("Allow") }
+                        }
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+                    Text("Trash retention", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = "Deleted items stay restorable for 30 days. After that they are removed the next time Trash is opened.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+                    Text("Remote credentials", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = "Passwords are encrypted with an AES-256-GCM key held in the Android Keystore. SFTP host keys are trusted on first use and verified on every later connection. Plain FTP and HTTP WebDAV are available for local servers; use FTPS, SFTP or HTTPS elsewhere.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            item(key = "about") {
+                SettingsSection(title = "About") {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        NodeFsBrandMark(size = 52.dp, contentDescription = "Node FS icon")
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text("Node FS", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = "Your files, in flow.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = "Version ${BuildConfig.VERSION_NAME}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = "A Material 3 Expressive file manager: local and remote browsing, a persistent staged-action queue, ZIP/TAR/7z archives, native previews, a built-in editor, and share/open-with integration.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsSection(
+    title: String,
+    content: @Composable () -> Unit,
+) {
+    Column {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 8.dp),
+        )
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            tonalElevation = 1.dp,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                content()
+            }
+        }
+    }
+}

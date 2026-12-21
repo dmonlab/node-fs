@@ -1,11 +1,11 @@
 # Changelog
 
-All notable changes to Lattice Files are documented here. The `## <version>` section matching
+All notable changes to Node FS are documented here. The `## <version>` section matching
 `versionName` in `app/build.gradle.kts` is published as the GitHub release notes.
 
 ## 1.0.0
 
-First stable release of Lattice Files.
+First stable release of Node FS.
 
 - Local storage browser with internal and external volumes, virtual Images/Documents/Audio/Archives/Trash collections, list and grid views, sorting, filter chips, properties and MD5/SHA-1/SHA-256 checksums.
 - File creation from templates, plus a persistent Room-backed queue for copy, cut, move, rename, delete, compress and extract operations with conflict handling and a 30-day Trash.

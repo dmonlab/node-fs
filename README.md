@@ -1,12 +1,16 @@
-# Lattice Files
+# Node FS
 
-A standalone Material 3 Expressive Android file manager (`com.dmonlab.lattice`) built with Jetpack Compose. Single `:app` module, AGP 9.5.3, Kotlin 2.2.10, compile/target SDK 37.1, min SDK 26.
+A standalone Material 3 Expressive Android file manager (`com.dmonlab.nodefs`) built with Jetpack Compose. Single `:app` module, AGP 9.5.3, Kotlin 2.2.10, compile/target SDK 37.1, min SDK 26.
+
+- **Package:** `com.dmonlab.nodefs`
+- **License:** GPL-3.0-or-later
+- **Releases:** [GitHub Releases](https://github.com/dmonlab/node-fs/releases)
 
 ## What is implemented
 
 - **Local storage & navigation** — Storage roots (internal storage and mounted SD/external volumes), quick access for Downloads, Images, Documents, Audio, Archives and Trash. Images/Documents/Audio/Archives are virtual collections scanned across mounted volumes. List/grid toggle, sort by name, date modified, size or type with direction, and derived filter chips (`All`, `Unsorted`, `PDFs`, `Images`, …).
 - **Metadata** — Properties bottom sheet with format, recursive size/count, full path, modified date, POSIX permissions and MD5 / SHA-1 / SHA-256 checksums.
-- **Creation & CRUD** — New folder, new file from blank/note/text/Kotlin/Python/JSON/HTML templates; copy, cut, move, rename, delete and compress are staged in the queue. Delete sends items to a local Trash (`.lattice/trash` on primary storage, 30-day retention, restore / delete forever / empty). Multi-select uses long-press or checkboxes and a contextual action bar.
+- **Creation & CRUD** — New folder, new file from blank/note/text/Kotlin/Python/JSON/HTML templates; copy, cut, move, rename, delete and compress are staged in the queue. Delete sends items to a local Trash (`.nodefs/trash` on primary storage, 30-day retention, restore / delete forever / empty). Multi-select uses long-press or checkboxes and a contextual action bar.
 - **Persistent queue** — Room-backed staged operations (`PENDING`, `RUNNING`, `CONFLICT`, `FAILED`, `DONE`, `SKIPPED`) for Copy, Cut, Move, Rename, Delete, Compress and Extract. Conflicts pause the item and offer Overwrite / Keep both / Skip; failed items can be retried or removed. The queue survives restarts; interrupted runs return to Staged and never auto-run.
 - **Archives** — ZIP, TAR, TAR.GZ and 7z via Apache Commons Compress + XZ. Create (Compress), browse contents, extract all through the queue, and preview individual entries. Extraction rejects path traversal.
 - **Remote & cloud** —
@@ -18,30 +22,30 @@ A standalone Material 3 Expressive Android file manager (`com.dmonlab.lattice`) 
   - Saved connection editor with Test connection, encrypted passwords (AES-256-GCM key in Android Keystore), remote browsing, preview-by-download, Save to Downloads and remote pinning
 - **Bookmarks** — Pin local folders/files, remote folders/files and network mounts. Pinned tab plus a preview row on Home.
 - **Native viewers & editor** — Zoomable images (Coil with GIF/WebP/SVG support), multi-page PDF (`PdfRenderer`), video (`VideoView`), audio player (`MediaPlayer`), Markdown renderer, syntax-highlighted text/code preview. Built-in editor with highlighting, line/char counts, unsaved-change guard, revert, and atomic save. Unsupported formats offer "Open with…" and Share.
-- **System integration** — `ACTION_VIEW` ("Open with") for `content://` and `file://` URIs, `ACTION_SEND` / `ACTION_SEND_MULTIPLE` share targets, and shared-text-to-Markdown notes. Incoming files are copied to `Downloads/Lattice Inbox` so they can be edited, queued and re-shared. `FileProvider` exposes files to external apps via URI grants.
-- **M3E UI** — `MaterialExpressiveTheme` with expressive motion, dynamic colour on Android 12+ (navy/periwinkle/coral fallback matching the icon), expressive typography, tonal large-shape cards, pill actions, bottom navigation with a queue badge, light/dark/system theme and a Settings screen. Forms, confirmations and action/sort menus open as bottom-sheet trays (`LatticeTray` / `LatticeActionTray`) instead of centered dialogs or anchored popup menus.
-- **Branding & icon** — adaptive launcher icon built from the supplied Lattice artwork: the transparent folder-and-lattice mark is centred at 54dp in the 108dp foreground layer over a periwinkle `#C6D1FA` background, with a matching monochrome icon for Android 13+ themed icons and a branded Android 12+ splash. The in-app brand mark appears in the Home top bar, the Home hero card and the Settings About card. With **Dynamic color off** it shows the original-colour icon; with **Dynamic color on** it switches to a monochrome mark tinted from the active Material You colour scheme.
+- **System integration** — `ACTION_VIEW` ("Open with") for `content://` and `file://` URIs, `ACTION_SEND` / `ACTION_SEND_MULTIPLE` share targets, and shared-text-to-Markdown notes. Incoming files are copied to `Downloads/Node FS Inbox` so they can be edited, queued and re-shared. `FileProvider` exposes files to external apps via URI grants.
+- **M3E UI** — `MaterialExpressiveTheme` with expressive motion, dynamic colour on Android 12+ (navy/periwinkle/coral fallback matching the icon), expressive typography, tonal large-shape cards, pill actions, bottom navigation with a queue badge, light/dark/system theme and a Settings screen. Forms, confirmations and action/sort menus open as bottom-sheet trays (`NodeFsTray` / `NodeFsActionTray`) instead of centered dialogs or anchored popup menus.
+- **Branding & icon** — adaptive launcher icon built from the supplied Node FS artwork: the transparent folder-and-hexagon mark is centred at 54dp in the 108dp foreground layer over a periwinkle `#C6D1FA` background, with a matching monochrome icon for Android 13+ themed icons and a branded Android 12+ splash. The in-app brand mark appears in the Home top bar, the Home hero card and the Settings About card. With **Dynamic color off** it shows the original-colour icon; with **Dynamic color on** it switches to a monochrome mark tinted from the active Material You colour scheme.
 
 ## Permissions
 
-- Android 11+ (API 30+): requires **All files access** (`MANAGE_EXTERNAL_STORAGE`). The Home banner opens the system settings page. On the emulator: `adb shell appops set com.dmonlab.lattice MANAGE_EXTERNAL_STORAGE allow`.
+- Android 11+ (API 30+): requires **All files access** (`MANAGE_EXTERNAL_STORAGE`). The Home banner opens the system settings page. On the emulator: `adb shell appops set com.dmonlab.nodefs MANAGE_EXTERNAL_STORAGE allow`.
 - Android 8–10 (API 26–29): legacy storage permission is requested from the Home banner.
 - Without access, the app still launches and can use app-specific/cloud content, but local listing and filesystem operations are limited.
 
 ## Architecture
 
 ```
-app/src/main/java/com/dmonlab/lattice/
-  LatticeApplication.kt, AppContainer.kt, MainActivity.kt
+app/src/main/java/com/dmonlab/nodefs/
+  NodeFsApplication.kt, AppContainer.kt, MainActivity.kt
   data/
     model/           FileEntry, queue models, archive formats, remote models
-    db/              Room entities, DAOs, LatticeDatabase (v1, 4 tables)
+    db/              Room entities, DAOs, NodeFsDatabase (v1, 4 tables)
     remote/          SFTP, FTP/FTPS, SMB, WebDAV, Cloud SAF, SecretVault, repository, factory
     FileClassifier, FileBrowserLogic, FileFormats, FileOps, FileTemplates
     ArchiveManager, OperationEngine, TrashStore, QueueRepository
     LocalFileRepository, SettingsStore, StorageAccess, IncomingHandler, BookmarkRepository
   ui/
-    LatticeApp.kt    NavHost, bottom bar, snackbar, incoming intent navigation
+    NodeFsApp.kt    NavHost, bottom bar, snackbar, incoming intent navigation
     browse/          Home, file browser, dialogs, folder picker, properties, Trash
     queue/           Queue screen + ViewModel
     network/         Connections, connection editor, remote browser
@@ -62,13 +66,13 @@ Manual DI lives in `AppContainer`; state is held by ViewModels with Room/DataSto
 # APK: app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Debug builds use the default debug signing config, the `Lattice Files Debug` label and `com.dmonlab.lattice.debug` application ID so they can be installed alongside release builds; release/pre-release/beta/stable builds keep the official name and ID. Release signing reads `~/.android-keystores/lattice-files.properties` (or a project-root `keystore.properties` for local convenience) with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`. Without it, release builds remain unsigned. Never commit `keystore.properties`, `*.jks` or `*.keystore`. On this VM, `assembleDebug` and `assembleRelease` automatically copy the built APK(s) to `/home/rgb/shared/lattice-files/`.
+Debug builds use the default debug signing config, the `Node FS Debug` label and `com.dmonlab.nodefs.debug` application ID so they can be installed alongside release builds; release/pre-release/beta/stable builds keep the official name and ID. Release signing reads the shared `~/.android-keystores/keystore.properties` (or a project-root `keystore.properties` for local convenience) with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`. Without it, release builds remain unsigned. Never commit `keystore.properties`, `*.jks` or `*.keystore`. On this VM, `assembleDebug` and `assembleRelease` automatically copy the built APK(s) to `/home/rgb/shared/node-fs/`.
 
 ## Release process
 
 CI runs the JVM unit tests, debug and release builds, and lint on pushes and pull requests to `main` via `.github/workflows/ci.yml`.
 
-Stable releases are built from clean `vMAJOR.MINOR.PATCH` tags by `.github/workflows/release.yml`. Before tagging, bump `versionName`/`versionCode` in `app/build.gradle.kts` and add a matching `## <versionName>` section to `CHANGELOG.md`. The workflow runs the JVM tests, builds and signs the release APK, verifies the package/version, embedded VCS revision and certificate fingerprint, and publishes `Lattice-Files-<versionName>.apk` with a `.sha256` file on the GitHub release.
+Stable releases are built from clean `vMAJOR.MINOR.PATCH` tags by `.github/workflows/release.yml`. Before tagging, bump `versionName`/`versionCode` in `app/build.gradle.kts` and add a matching `## <versionName>` section to `CHANGELOG.md`. The workflow runs the JVM tests, builds and signs the release APK, verifies the package/version, embedded VCS revision and certificate fingerprint, and publishes `Node-FS-<versionName>.apk` with a `.sha256` file on the GitHub release.
 
 The workflow reads these protected GitHub `release` environment secrets: `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASSWORD`. Never move a release tag or overwrite published assets.
 
@@ -76,7 +80,7 @@ The workflow reads these protected GitHub `release` environment secrets: `RELEAS
 
 - `./gradlew :app:compileDebugKotlin` — **passes**.
 - `./gradlew :app:assembleDebug` — **passes** (22 MB debug APK produced).
-- `./gradlew :app:testDebugUnitTest` — **passes**, 51 JVM tests in `app/src/test/java/com/dmonlab/lattice/data/`:
+- `./gradlew :app:testDebugUnitTest` — **passes**, 51 JVM tests in `app/src/test/java/com/dmonlab/nodefs/data/`:
   - `FileClassifierTest` — extensions, kinds, MIME types, format labels, filters and derived filter chips.
   - `FileBrowserLogicTest` — natural ordering, folder-first sorting by name/date/size/type, filtering.
   - `FileOpsTest` — copy/move/delete, unique names, filename sanitisation, validation, size measurement.
@@ -84,8 +88,8 @@ The workflow reads these protected GitHub `release` environment secrets: `RELEAS
   - `ArchiveManagerTest` — ZIP/TAR/TAR.GZ/7z round-trips, listings, single-entry extraction, conflicts, zip-slip rejection.
   - `OperationEngineTest` — copy/cut/move/rename/delete/compress/extract, conflict pause, overwrite/keep-both/skip policies.
   - `RemoteModelsTest` — remote path normalisation, ports, connection draft validation, queue source encoding.
-  - `LatticeSecurityTest` — bundled BouncyCastle provider exposes X25519 key factory/generator/agreement and Ed25519 keys under "BC".
-- Emulator flow checks (API 36, software GPU) — **passes** with sample files in `Download`, `Pictures`, `Documents`, `Music` and `LatticeDemo`. Verified end-to-end: Home and storage summary; list/grid browsing with derived filter chips; Markdown viewer and editor save (confirmed on disk); PDF viewer; Properties sheet with MD5/SHA-1/SHA-256; archive browser entry preview; staged extract run; extract conflict resolved with Keep both (`Download (1)`); delete → Trash → Restore; images virtual collection, grid thumbnails and image viewer; new folder; new file from Markdown template → editor; compress staged/run (ZIP content verified); pin/unpin and Pinned tab; Network connections empty state. Bottom-tray UI verified on API 36: full-height connection editor tray (scrollable form, pinned Test/Save actions), file actions tray, rename tray (prefilled text selected), compress tray, destructive confirmation tray, connection actions tray and remove-connection confirmation tray; other menus share the same `LatticeTray` / `LatticeActionTray` components. **Live SFTP verified** on API 36 against a temporary local OpenSSH 9.6 server with an Ed25519 host key and Curve25519 key exchange: connection Test reported items found, connection saved, directory listing/navigation worked, and a remote Markdown file downloaded for preview. Remote protocol work now runs off the main thread (Test/Save use `Dispatchers.IO`) so slow servers don't freeze the UI. Branding verified on API 36: launcher icon in the app drawer (`20261221-152228-launcher-app-drawer.png`), dynamic-colour on/dark with tinted monochrome brand marks (`20261221-152202-brand-dynamic-on-home.png`), dynamic-colour off/dark with original-colour marks (`20261221-152215-brand-dynamic-off-home.png`), static light/dark palettes (`20261221-152024-brand-home-static-light.png`, `20261221-151954-brand-home-static-dark.png`) and Settings About (`20261221-151946-brand-settings-about.png`). Screenshot evidence is in `/home/rgb/shots/lattice-files/`. No crash trace was recorded.
+  - `NodeFsSecurityTest` — bundled BouncyCastle provider exposes X25519 key factory/generator/agreement and Ed25519 keys under "BC".
+- Emulator flow checks (API 36, software GPU) — **passes** with sample files in `Download`, `Pictures`, `Documents`, `Music` and `NodeFSDemo`. Verified end-to-end: Home and storage summary; list/grid browsing with derived filter chips; Markdown viewer and editor save (confirmed on disk); PDF viewer; Properties sheet with MD5/SHA-1/SHA-256; archive browser entry preview; staged extract run; extract conflict resolved with Keep both (`Download (1)`); delete → Trash → Restore; images virtual collection, grid thumbnails and image viewer; new folder; new file from Markdown template → editor; compress staged/run (ZIP content verified); pin/unpin and Pinned tab; Network connections empty state. Bottom-tray UI verified on API 36: full-height connection editor tray (scrollable form, pinned Test/Save actions), file actions tray, rename tray (prefilled text selected), compress tray, destructive confirmation tray, connection actions tray and remove-connection confirmation tray; other menus share the same `NodeFsTray` / `NodeFsActionTray` components. **Live SFTP verified** on API 36 against a temporary local OpenSSH 9.6 server with an Ed25519 host key and Curve25519 key exchange: connection Test reported items found, connection saved, directory listing/navigation worked, and a remote Markdown file downloaded for preview. Remote protocol work now runs off the main thread (Test/Save use `Dispatchers.IO`) so slow servers don't freeze the UI. Branding verified on API 36: launcher icon in the app drawer (`20261221-152228-launcher-app-drawer.png`), dynamic-colour on/dark with tinted monochrome brand marks (`20261221-152202-brand-dynamic-on-home.png`), dynamic-colour off/dark with original-colour marks (`20261221-152215-brand-dynamic-off-home.png`), static light/dark palettes (`20261221-152024-brand-home-static-light.png`, `20261221-151954-brand-home-static-dark.png`) and Settings About (`20261221-151946-brand-settings-about.png`). Screenshot evidence is in `/home/rgb/shots/node-fs/`. No crash trace was recorded.
 - **Not yet done:** live protocol connection tests against FTP/FTPS, SMB, WebDAV and cloud endpoints (SFTP is verified live); failure/retry queue path in the UI; Settings screen interaction; individual large-font spot checks for every tray variant; instrumentation tests.
 - Deprecation warnings remain for a few Compose 1.13 text/transform APIs (`PasswordVisualTransformation`, `BasicTextField` string overload, `VisualTransformation`/`OffsetMapping`, `rememberTransformableState`, `Slider`) plus `SevenZFile(File)` and `FTPClient.setDataTimeout`; they compile and work but can be migrated later.
 
@@ -93,4 +97,7 @@ The workflow reads these protected GitHub `release` environment secrets: `RELEAS
 
 1. Live-test the remaining remote backends against local FTP/FTPS/SMB/WebDAV servers and a SAF cloud provider on the emulator; fix any protocol/runtime issues found.
 2. Add instrumentation tests or a scripted emulator flow for the remaining UI paths (queue retry after an externally induced failure, Settings, on-device protocol tests).
-3. Finish repository metadata (license and third-party notices if publishing publicly), configure the GitHub `release` environment secrets, and push/tag `v1.0.0` so `.github/workflows/release.yml` publishes the first stable release.
+
+## License
+
+Node FS is free software licensed under the **GNU General Public License v3.0 or later (GPL-3.0-or-later)**. See [`LICENSE`](LICENSE) for the full text.

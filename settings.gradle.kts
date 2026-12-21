@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "lattice-files"
+rootProject.name = "node-fs"
 include(":app")
