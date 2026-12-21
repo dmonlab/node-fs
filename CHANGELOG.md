@@ -1,0 +1,15 @@
+# Changelog
+
+All notable changes to Lattice Files are documented here. The `## <version>` section matching
+`versionName` in `app/build.gradle.kts` is published as the GitHub release notes.
+
+## 1.0.0
+
+First stable release of Lattice Files.
+
+- Local storage browser with internal and external volumes, virtual Images/Documents/Audio/Archives/Trash collections, list and grid views, sorting, filter chips, properties and MD5/SHA-1/SHA-256 checksums.
+- File creation from templates, plus a persistent Room-backed queue for copy, cut, move, rename, delete, compress and extract operations with conflict handling and a 30-day Trash.
+- Archive browsing, creation, extraction and entry preview for ZIP, TAR, TAR.GZ and 7z.
+- Remote and cloud access over SFTP with host-key pinning, FTP and explicit-TLS FTPS, SMB 2/3, WebDAV and cloud drives through the Storage Access Framework, with Android Keystore-encrypted saved credentials.
+- Native viewers and editor for images, GIF/WebP/SVG, PDF, video, audio, Markdown, text and code, with Open with, Share and shared-text-to-Markdown integration.
+- Material 3 Expressive interface with dynamic colour, branded adaptive and monochrome icons, branded splash screen, bottom-sheet trays, bookmarks and settings.

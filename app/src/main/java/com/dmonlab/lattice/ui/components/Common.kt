@@ -1,6 +1,7 @@
 package com.dmonlab.lattice.ui.components
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -36,6 +38,35 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dmonlab.lattice.R
 import com.dmonlab.lattice.data.model.FileKind
+import com.dmonlab.lattice.ui.theme.LocalDynamicColorActive
+
+/**
+ * Lattice brand mark. Uses the original-colour launcher artwork when dynamic colour is off, and a
+ * monochrome mark tinted from the active dynamic colour scheme when it is on.
+ */
+@Composable
+fun LatticeBrandMark(
+    modifier: Modifier = Modifier,
+    size: Dp = 40.dp,
+    tint: Color = MaterialTheme.colorScheme.primary,
+    contentDescription: String? = "Lattice Files",
+) {
+    if (LocalDynamicColorActive.current) {
+        Icon(
+            painter = painterResource(R.drawable.ic_brand_mark_themed),
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = modifier.size(size),
+        )
+    } else {
+        Image(
+            painter = painterResource(R.drawable.ic_brand_mark),
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Fit,
+            modifier = modifier.size(size),
+        )
+    }
+}
 
 @Composable
 fun LatticeIconTile(

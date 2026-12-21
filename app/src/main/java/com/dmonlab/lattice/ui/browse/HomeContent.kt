@@ -52,6 +52,7 @@ import com.dmonlab.lattice.data.model.Bookmark
 import com.dmonlab.lattice.data.model.FileKind
 import com.dmonlab.lattice.data.model.QuickCategory
 import com.dmonlab.lattice.data.model.StorageRoot
+import com.dmonlab.lattice.ui.components.LatticeBrandMark
 import com.dmonlab.lattice.ui.components.LatticeIconTile
 import com.dmonlab.lattice.ui.components.SectionHeader
 import com.dmonlab.lattice.ui.components.StatusPill
@@ -77,7 +78,13 @@ fun HomeContent(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             LargeTopAppBar(
-                title = { Text("Lattice") },
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        LatticeBrandMark(size = 36.dp, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Lattice Files")
+                    }
+                },
                 actions = {
                     IconButton(onClick = onOpenSettings) {
                         Icon(
@@ -177,14 +184,7 @@ private fun HeroCard(accessGranted: Boolean, onDismiss: () -> Unit) {
     ) {
         Column(modifier = Modifier.padding(22.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                LatticeIconTile(
-                    icon = R.drawable.ic_grid,
-                    tint = scheme.onPrimaryContainer,
-                    container = scheme.onPrimaryContainer.copy(alpha = 0.12f),
-                    size = 40.dp,
-                    iconSize = 22.dp,
-                    shape = RoundedCornerShape(14.dp),
-                )
+                LatticeBrandMark(size = 44.dp, tint = scheme.onPrimaryContainer)
                 Spacer(Modifier.width(10.dp))
                 Text(
                     text = "LATTICE FILES",

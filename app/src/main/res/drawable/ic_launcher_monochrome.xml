@@ -4,7 +4,14 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Folder silhouette with the outer lattice hexagon cut out (matches the launcher icon). -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M27,36 L45,36 L51,43 L81,43 A7,7 0 0 1 88,50 L88,71 A7,7 0 0 1 81,78 L27,78 A7,7 0 0 1 20,71 L20,43 A7,7 0 0 1 27,36 Z M32,52 h12 v9 h-12 z M48,52 h12 v9 h-12 z M64,52 h12 v9 h-12 z M32,65 h12 v7 h-12 z M48,65 h12 v7 h-12 z M64,65 h12 v7 h-12 z" />
+        android:fillType="evenOdd"
+        android:pathData="M30,29 L43,29 Q45.5,29 47,31.5 L49.5,36 Q51,38.5 54,38.5 L77,38.5 A6.5,6.5 0 0 1 83.5,45 L83.5,72.5 A6.5,6.5 0 0 1 77,79 L31,79 A6.5,6.5 0 0 1 24.5,72.5 L24.5,34.5 A5.5,5.5 0 0 1 30,29 Z M54,50 L64.4,56 L64.4,68 L54,74 L43.6,68 L43.6,56 Z" />
+    <!-- Inner hexagon with the gem diamond cut out. -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M54,55.2 L59.9,58.6 L59.9,65.4 L54,68.8 L48.1,65.4 L48.1,58.6 Z M54,57.7 L57.7,62 L54,66.3 L50.3,62 Z" />
 </vector>

@@ -1,3 +1,6 @@
+import java.io.File
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -17,13 +20,41 @@ android {
         versionName = "1.0.0"
     }
 
+    // Optional release signing: `keystore.properties` is kept outside the repo at
+    // ~/.android-keystores/lattice-files.properties (falling back to the project root for
+    // local convenience). It holds storeFile, storePassword, keyAlias and keyPassword.
+    // When it is absent, release builds stay unsigned (debug builds are unaffected).
+    val keystorePropertiesFile = listOf(
+        File(System.getProperty("user.home"), ".android-keystores/lattice-files.properties"),
+        rootProject.file("keystore.properties"),
+    ).firstOrNull { it.exists() }
+    val keystoreProperties = Properties().apply {
+        keystorePropertiesFile?.let { file -> file.inputStream().use { load(it) } }
+    }
+    signingConfigs {
+        if (keystorePropertiesFile != null) {
+            create("release") {
+                storeFile = rootProject.file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            applicationIdSuffix = ".debug"
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+            if (keystorePropertiesFile != null) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
@@ -105,4 +136,21 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+}
+
+// Copy built APKs to the host handoff folder when it is available (VM only).
+val sharedApkDir = rootProject.file("/home/rgb/shared/${rootProject.projectDir.name}")
+listOf("Debug" to "assembleDebug", "Release" to "assembleRelease").forEach { (variant, assembleTask) ->
+    val copyTask = tasks.register<Copy>("copy${variant}ApkToShared") {
+        group = "distribution"
+        description = "Copies the $variant APK to $sharedApkDir when the shared folder exists."
+        from(layout.buildDirectory.dir("outputs/apk/${variant.lowercase()}")) {
+            include("*.apk")
+        }
+        into(sharedApkDir)
+        onlyIf { sharedApkDir.parentFile?.isDirectory == true }
+    }
+    tasks.matching { it.name == assembleTask }.configureEach {
+        finalizedBy(copyTask)
+    }
 }

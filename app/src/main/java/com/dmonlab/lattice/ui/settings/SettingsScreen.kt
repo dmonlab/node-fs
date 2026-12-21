@@ -54,6 +54,7 @@ import com.dmonlab.lattice.data.model.SortOrder
 import com.dmonlab.lattice.data.model.ThemeMode
 import com.dmonlab.lattice.data.model.ViewMode
 import com.dmonlab.lattice.ui.components.BackIconButton
+import com.dmonlab.lattice.ui.components.LatticeBrandMark
 import com.dmonlab.lattice.ui.components.LatticeIconTile
 import kotlinx.coroutines.launch
 
@@ -123,7 +124,7 @@ fun SettingsScreen(
                                 text = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                                     "Follow the wallpaper palette when available."
                                 } else {
-                                    "Available on Android 12 and newer. Lattice uses its jade and amber palette here."
+                                    "Available on Android 12 and newer. Lattice uses its navy, periwinkle and coral palette here."
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -251,17 +252,15 @@ fun SettingsScreen(
             item(key = "about") {
                 SettingsSection(title = "About") {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        LatticeIconTile(
-                            icon = R.drawable.ic_grid,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            container = MaterialTheme.colorScheme.primaryContainer,
-                            size = 48.dp,
-                            iconSize = 26.dp,
-                            shape = RoundedCornerShape(16.dp),
-                        )
+                        LatticeBrandMark(size = 52.dp, contentDescription = "Lattice Files icon")
                         Spacer(Modifier.width(12.dp))
                         Column {
                             Text("Lattice Files", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = "Your files, in flow.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                             Text(
                                 text = "Version ${BuildConfig.VERSION_NAME}",
                                 style = MaterialTheme.typography.bodySmall,

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="68dp"
+    android:height="68dp"
+    android:viewportWidth="68"
+    android:viewportHeight="68">
+    <!-- 68dp crop of ic_launcher_monochrome for in-app brand marks tinted by the dynamic scheme. -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M10,9 L23,9 Q25.5,9 27,11.5 L29.5,16 Q31,18.5 34,18.5 L57,18.5 A6.5,6.5 0 0 1 63.5,25 L63.5,52.5 A6.5,6.5 0 0 1 57,59 L11,59 A6.5,6.5 0 0 1 4.5,52.5 L4.5,14.5 A5.5,5.5 0 0 1 10,9 Z M34,30 L44.4,36 L44.4,48 L34,54 L23.6,48 L23.6,36 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M34,35.2 L39.9,38.6 L39.9,45.4 L34,48.8 L28.1,45.4 L28.1,38.6 Z M34,37.7 L37.7,42 L34,46.3 L30.3,42 Z" />
+</vector>
