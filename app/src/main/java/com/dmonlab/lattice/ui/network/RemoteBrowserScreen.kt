@@ -17,8 +17,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,7 +46,9 @@ import com.dmonlab.lattice.data.FileFormats
 import com.dmonlab.lattice.data.model.FileEntry
 import com.dmonlab.lattice.ui.components.BackIconButton
 import com.dmonlab.lattice.ui.components.EmptyState
+import com.dmonlab.lattice.ui.components.LatticeActionTray
 import com.dmonlab.lattice.ui.components.LatticeIconTile
+import com.dmonlab.lattice.ui.components.TrayActionItem
 import com.dmonlab.lattice.ui.components.fileIconRes
 import com.dmonlab.lattice.ui.components.kindTint
 
@@ -247,56 +247,46 @@ private fun RemoteRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Box {
-            IconButton(onClick = { menuExpanded = true }, enabled = !busy) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_more_vert),
-                    contentDescription = "Actions for ${entry.name}",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                DropdownMenuItem(
-                    text = { Text(if (entry.isDirectory) "Open folder" else "Preview") },
-                    leadingIcon = {
-                        Icon(
-                            painter = painterResource(if (entry.isDirectory) R.drawable.ic_folder else R.drawable.ic_open_in_new),
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    },
+        IconButton(onClick = { menuExpanded = true }, enabled = !busy) {
+            Icon(
+                painter = painterResource(R.drawable.ic_more_vert),
+                contentDescription = "Actions for ${entry.name}",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+    if (menuExpanded) {
+        LatticeActionTray(
+            title = entry.name,
+            subtitle = remoteMetadata(entry),
+            onDismissRequest = { menuExpanded = false },
+        ) {
+            TrayActionItem(
+                label = if (entry.isDirectory) "Open folder" else "Preview",
+                icon = if (entry.isDirectory) R.drawable.ic_folder else R.drawable.ic_open_in_new,
+                onClick = {
+                    menuExpanded = false
+                    onClick()
+                },
+            )
+            if (!entry.isDirectory) {
+                TrayActionItem(
+                    label = "Save to Downloads",
+                    icon = R.drawable.ic_download,
                     onClick = {
                         menuExpanded = false
-                        onClick()
-                    },
-                )
-                if (!entry.isDirectory) {
-                    DropdownMenuItem(
-                        text = { Text("Save to Downloads") },
-                        leadingIcon = {
-                            Icon(painter = painterResource(R.drawable.ic_download), contentDescription = null, modifier = Modifier.size(20.dp))
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            onSave()
-                        },
-                    )
-                }
-                DropdownMenuItem(
-                    text = { Text(if (pinned) "Unpin" else "Pin") },
-                    leadingIcon = {
-                        Icon(
-                            painter = painterResource(if (pinned) R.drawable.ic_bookmark else R.drawable.ic_bookmark_border),
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    },
-                    onClick = {
-                        menuExpanded = false
-                        onPin()
+                        onSave()
                     },
                 )
             }
+            TrayActionItem(
+                label = if (pinned) "Unpin" else "Pin",
+                icon = if (pinned) R.drawable.ic_bookmark else R.drawable.ic_bookmark_border,
+                onClick = {
+                    menuExpanded = false
+                    onPin()
+                },
+            )
         }
     }
 }

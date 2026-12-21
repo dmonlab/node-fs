@@ -19,7 +19,7 @@ A standalone Material 3 Expressive Android file manager (`com.dmonlab.lattice`) 
 - **Bookmarks** — Pin local folders/files, remote folders/files and network mounts. Pinned tab plus a preview row on Home.
 - **Native viewers & editor** — Zoomable images (Coil with GIF/WebP/SVG support), multi-page PDF (`PdfRenderer`), video (`VideoView`), audio player (`MediaPlayer`), Markdown renderer, syntax-highlighted text/code preview. Built-in editor with highlighting, line/char counts, unsaved-change guard, revert, and atomic save. Unsupported formats offer "Open with…" and Share.
 - **System integration** — `ACTION_VIEW` ("Open with") for `content://` and `file://` URIs, `ACTION_SEND` / `ACTION_SEND_MULTIPLE` share targets, and shared-text-to-Markdown notes. Incoming files are copied to `Downloads/Lattice Inbox` so they can be edited, queued and re-shared. `FileProvider` exposes files to external apps via URI grants.
-- **M3E UI** — `MaterialExpressiveTheme` with expressive motion, dynamic colour on Android 12+ (jade/amber fallback), expressive typography, tonal large-shape cards, pill actions, bottom navigation with a queue badge, light/dark/system theme and a Settings screen.
+- **M3E UI** — `MaterialExpressiveTheme` with expressive motion, dynamic colour on Android 12+ (jade/amber fallback), expressive typography, tonal large-shape cards, pill actions, bottom navigation with a queue badge, light/dark/system theme and a Settings screen. Forms, confirmations and action/sort menus open as bottom-sheet trays (`LatticeTray` / `LatticeActionTray`) instead of centered dialogs or anchored popup menus.
 
 ## Permissions
 
@@ -48,7 +48,7 @@ app/src/main/java/com/dmonlab/lattice/
     viewer/          Viewer (image/PDF/video/audio/Markdown/code), editor, highlighter
     archive/         Archive browser + ViewModel
     settings/        Settings screen
-    components/      Shared M3E components, icons, properties sheet
+    components/      Shared M3E components, bottom trays, icons, properties sheet
     theme/           MaterialExpressiveTheme wrapper + palette/typography
 ```
 
@@ -75,9 +75,9 @@ Debug builds use the default debug signing config. Release signing is intentiona
   - `ArchiveManagerTest` — ZIP/TAR/TAR.GZ/7z round-trips, listings, single-entry extraction, conflicts, zip-slip rejection.
   - `OperationEngineTest` — copy/cut/move/rename/delete/compress/extract, conflict pause, overwrite/keep-both/skip policies.
   - `RemoteModelsTest` — remote path normalisation, ports, connection draft validation, queue source encoding.
-- Emulator flow checks (API 36, software GPU) — **passes** with sample files in `Download`, `Pictures`, `Documents`, `Music` and `LatticeDemo`. Verified end-to-end: Home and storage summary; list/grid browsing with derived filter chips; Markdown viewer and editor save (confirmed on disk); PDF viewer; Properties sheet with MD5/SHA-1/SHA-256; archive browser entry preview; staged extract run; extract conflict resolved with Keep both (`Download (1)`); delete → Trash → Restore; images virtual collection, grid thumbnails and image viewer; new folder; new file from Markdown template → editor; compress staged/run (ZIP content verified); pin/unpin and Pinned tab; Network connections empty state and full-screen connection editor (verified at 1.0 and 1.4 font scale: scrollable form, no clipped fields, pinned Test/Save bar). Screenshot evidence is in `/home/rgb/shared/lattice-files/screenshots/`. No crash trace was recorded.
-- **Not yet done:** live protocol connection tests against real/embedded SFTP/FTP/SMB/WebDAV/cloud endpoints (a local WebDAV test server was prepared but the shared emulator became contested mid-test); failure/retry queue path in the UI; Settings screen interaction; instrumentation tests.
-- Deprecation warnings remain for a few Compose 1.13 APIs (`rememberModalBottomSheetState`, `PasswordVisualTransformation`, `BasicTextField` string overload, `VisualTransformation`, `rememberTransformableState`, `Slider`); they compile and work but can be migrated later.
+- Emulator flow checks (API 36, software GPU) — **passes** with sample files in `Download`, `Pictures`, `Documents`, `Music` and `LatticeDemo`. Verified end-to-end: Home and storage summary; list/grid browsing with derived filter chips; Markdown viewer and editor save (confirmed on disk); PDF viewer; Properties sheet with MD5/SHA-1/SHA-256; archive browser entry preview; staged extract run; extract conflict resolved with Keep both (`Download (1)`); delete → Trash → Restore; images virtual collection, grid thumbnails and image viewer; new folder; new file from Markdown template → editor; compress staged/run (ZIP content verified); pin/unpin and Pinned tab; Network connections empty state. Bottom-tray UI verified on API 36: full-height connection editor tray (scrollable form, pinned Test/Save actions), file actions tray, rename tray (prefilled text selected), compress tray and destructive confirmation tray; other menus share the same `LatticeTray` / `LatticeActionTray` components. Screenshot evidence is in `/home/rgb/shared/lattice-files/screenshots/`. No crash trace was recorded.
+- **Not yet done:** live protocol connection tests against real/embedded SFTP/FTP/SMB/WebDAV/cloud endpoints (a local WebDAV test server was prepared but the shared emulator became contested mid-test); failure/retry queue path in the UI; Settings screen interaction; individual large-font spot checks for every tray variant; instrumentation tests.
+- Deprecation warnings remain for a few Compose 1.13 text/transform APIs (`PasswordVisualTransformation`, `BasicTextField` string overload, `VisualTransformation`/`OffsetMapping`, `rememberTransformableState`, `Slider`) plus `SevenZFile(File)` and `FTPClient.setDataTimeout`; they compile and work but can be migrated later.
 
 ## Suggested next steps
 

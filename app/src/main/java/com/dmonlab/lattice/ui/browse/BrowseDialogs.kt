@@ -22,9 +22,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -33,10 +32,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,8 +48,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dmonlab.lattice.R
@@ -60,6 +62,7 @@ import com.dmonlab.lattice.data.FileTemplates
 import com.dmonlab.lattice.data.LocalFileRepository
 import com.dmonlab.lattice.data.model.FileEntry
 import com.dmonlab.lattice.data.model.StorageRoot
+import com.dmonlab.lattice.ui.components.LatticeTray
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -76,12 +79,14 @@ fun TextInputDialog(
     validate: (String) -> String? = { value -> if (value.isBlank()) "This field can't be empty." else null },
     keyboardOptions: KeyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
 ) {
-    var value by remember { mutableStateOf(initialValue) }
+    var value by remember {
+        mutableStateOf(TextFieldValue(initialValue, selection = TextRange(0, initialValue.length)))
+    }
     var error by remember { mutableStateOf<String?>(null) }
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
     val submit = {
-        val trimmed = value.trim()
+        val trimmed = value.text.trim()
         val message = validate(trimmed)
         if (message != null) {
             error = message
@@ -89,36 +94,34 @@ fun TextInputDialog(
             onConfirm(trimmed)
         }
     }
-    AlertDialog(
+    LatticeTray(
+        title = title,
         onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            OutlinedTextField(
-                value = value,
-                onValueChange = { value = it; error = null },
-                label = { Text(label) },
-                singleLine = true,
-                isError = error != null,
-                supportingText = {
-                    when {
-                        error != null -> Text(error.orEmpty())
-                        helper != null -> Text(helper)
-                    }
-                },
-                keyboardOptions = keyboardOptions,
-                keyboardActions = KeyboardActions(onDone = { submit() }),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRequester(focusRequester),
-            )
-        },
-        confirmButton = {
+        actions = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
             Button(onClick = { submit() }) { Text(confirmLabel) }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        },
-    )
+    ) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = { value = it; error = null },
+            label = { Text(label) },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            isError = error != null,
+            supportingText = {
+                when {
+                    error != null -> Text(error.orEmpty())
+                    helper != null -> Text(helper)
+                }
+            },
+            keyboardOptions = keyboardOptions,
+            keyboardActions = KeyboardActions(onDone = { submit() }),
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusRequester(focusRequester),
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -140,55 +143,66 @@ fun NewFileDialog(
         }
         if (message != null) error = message else onConfirm(resolved, template.id)
     }
-    AlertDialog(
+    LatticeTray(
+        title = "New file",
+        subtitle = "Start from a template, then name the file.",
         onDismissRequest = onDismiss,
-        title = { Text("New file") },
-        text = {
-            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                Text(
-                    text = "Start from a template",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(8.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    FileTemplates.all.forEach { option ->
-                        FilterChip(
-                            selected = template.id == option.id,
-                            onClick = {
-                                val previousDefault = template.defaultFileName
-                                template = option
-                                if (fileName.isBlank() || fileName == previousDefault) fileName = option.defaultFileName
-                                error = null
-                            },
-                            label = { Text(option.label) },
-                        )
+        actions = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+            Button(onClick = { submit() }) { Text("Create & edit") }
+        },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "Start from a template",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        FileTemplates.all.forEach { option ->
+                            FilterChip(
+                                selected = template.id == option.id,
+                                onClick = {
+                                    val previousDefault = template.defaultFileName
+                                    template = option
+                                    if (fileName.isBlank() || fileName == previousDefault) fileName = option.defaultFileName
+                                    error = null
+                                },
+                                label = { Text(option.label) },
+                            )
+                        }
                     }
                 }
-                Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = fileName,
-                    onValueChange = { fileName = it; error = null },
-                    label = { Text("File name") },
-                    singleLine = true,
-                    isError = error != null,
-                    supportingText = {
-                        Text(error ?: "Extension ${template.extension} is added if you omit one.")
-                    },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { submit() }),
-                    modifier = Modifier.fillMaxWidth(),
-                )
             }
-        },
-        confirmButton = { Button(onClick = { submit() }) { Text("Create & edit") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+            OutlinedTextField(
+                value = fileName,
+                onValueChange = { fileName = it; error = null },
+                label = { Text("File name") },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                isError = error != null,
+                supportingText = {
+                    Text(error ?: "Extension ${template.extension} is added if you omit one.")
+                },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { submit() }),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CompressDialog(
     entries: List<FileEntry>,
@@ -218,63 +232,83 @@ fun CompressDialog(
         }
         if (message != null) error = message else onConfirm(trimmed, format)
     }
-    AlertDialog(
+    LatticeTray(
+        title = "Compress to archive",
+        subtitle = "${entries.size} item${if (entries.size == 1) "" else "s"} selected",
         onDismissRequest = onDismiss,
-        title = { Text("Compress to archive") },
-        text = {
-            Column {
-                Text(
-                    text = "${entries.size} item${if (entries.size == 1) "" else "s"} selected",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    text = "Archive format",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ArchiveFormat.entries.forEach { option ->
-                        FilterChip(
-                            selected = format == option,
-                            onClick = { selectFormat(option) },
-                            label = { Text(option.label) },
-                        )
+        actions = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+            Button(onClick = { submit() }) { Text("Stage compress") }
+        },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "Archive format",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        ArchiveFormat.entries.forEach { option ->
+                            FilterChip(
+                                selected = format == option,
+                                onClick = { selectFormat(option) },
+                                label = { Text(option.label) },
+                            )
+                        }
                     }
                 }
-                Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = archiveName,
-                    onValueChange = { archiveName = it; error = null },
-                    label = { Text("Archive name") },
-                    singleLine = true,
-                    isError = error != null,
-                    supportingText = {
-                        Text(error ?: "Final name: ${ArchiveFormat.withFormatExtension(archiveName, format)}")
-                    },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { submit() }),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = "Destination\n$destinationDir",
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = "The archive is created when you run the queue.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
-        },
-        confirmButton = { Button(onClick = { submit() }) { Text("Stage compress") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+            OutlinedTextField(
+                value = archiveName,
+                onValueChange = { archiveName = it; error = null },
+                label = { Text("Archive name") },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                isError = error != null,
+                supportingText = {
+                    Text(error ?: "Final name: ${ArchiveFormat.withFormatExtension(archiveName, format)}")
+                },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { submit() }),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text(
+                        text = "Destination",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = destinationDir,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "The archive is created when you run the queue.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -286,25 +320,32 @@ fun ConfirmDialog(
     onDismiss: () -> Unit,
     destructive: Boolean = false,
 ) {
-    AlertDialog(
+    LatticeTray(
+        title = title,
         onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = { Text(message) },
-        confirmButton = {
+        leadingIcon = if (destructive) R.drawable.ic_delete else null,
+        leadingTint = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+        actions = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
             Button(
                 onClick = onConfirm,
                 colors = if (destructive) {
-                    androidx.compose.material3.ButtonDefaults.buttonColors(
+                    ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
                         contentColor = MaterialTheme.colorScheme.onError,
                     )
                 } else {
-                    androidx.compose.material3.ButtonDefaults.buttonColors()
+                    ButtonDefaults.buttonColors()
                 },
             ) { Text(confirmLabel) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+    ) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
 
 private fun buildFolderStack(startPath: String, roots: List<StorageRoot>): List<String> {
@@ -337,7 +378,10 @@ fun FolderPickerSheet(
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+    )
     val roots = remember { localRepository.storageRoots() }
     var trail by remember {
         mutableStateOf(buildFolderStack(runCatching { File(startPath).canonicalPath }.getOrDefault(startPath), roots))

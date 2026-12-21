@@ -36,8 +36,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
@@ -47,14 +45,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -98,8 +94,11 @@ import com.dmonlab.lattice.data.model.TrashItem
 import com.dmonlab.lattice.data.model.ViewMode
 import com.dmonlab.lattice.ui.components.BackIconButton
 import com.dmonlab.lattice.ui.components.EmptyState
+import com.dmonlab.lattice.ui.components.LatticeActionTray
 import com.dmonlab.lattice.ui.components.LatticeIconTile
+import com.dmonlab.lattice.ui.components.LatticeTray
 import com.dmonlab.lattice.ui.components.PropertiesSheet
+import com.dmonlab.lattice.ui.components.TrayActionItem
 import com.dmonlab.lattice.ui.components.categoryIconRes
 import com.dmonlab.lattice.ui.components.fileIconRes
 import com.dmonlab.lattice.ui.components.kindTint
@@ -387,26 +386,12 @@ fun BrowseScreen(
     }
 
     if (showNewSheet) {
-        @OptIn(ExperimentalMaterial3Api::class)
-        ModalBottomSheet(
+        LatticeTray(
+            title = "Create new",
+            subtitle = "Created in ${state.currentTitle}.",
             onDismissRequest = { showNewSheet = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 20.dp),
-            ) {
-                Text("Create new", style = MaterialTheme.typography.headlineSmall)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "Created in ${state.currentTitle}.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(14.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 NewOptionCard(
                     icon = R.drawable.ic_create_new_folder,
                     title = "New folder",
@@ -416,7 +401,6 @@ fun BrowseScreen(
                         showCreateFolder = true
                     },
                 )
-                Spacer(Modifier.height(10.dp))
                 NewOptionCard(
                     icon = R.drawable.ic_note_add,
                     title = "New file",
@@ -645,73 +629,78 @@ private fun BrowserTopBar(
                     contentDescription = if (state.viewMode == ViewMode.LIST) "Switch to grid view" else "Switch to list view",
                 )
             }
-            Box {
-                IconButton(onClick = { sortExpanded = true }) {
-                    Icon(painter = painterResource(R.drawable.ic_sort), contentDescription = "Sort")
-                }
-                SortMenu(
-                    expanded = sortExpanded,
-                    sortOrder = state.sortOrder.let { order -> order.field to order.direction },
-                    onDismiss = { sortExpanded = false },
-                    onSelect = { field ->
-                        viewModel.chooseSort(field)
-                        sortExpanded = false
-                    },
-                )
+            IconButton(onClick = { sortExpanded = true }) {
+                Icon(painter = painterResource(R.drawable.ic_sort), contentDescription = "Sort")
             }
-            Box {
-                IconButton(onClick = { moreExpanded = true }) {
-                    Icon(painter = painterResource(R.drawable.ic_more_vert), contentDescription = "More actions")
-                }
-                DropdownMenu(expanded = moreExpanded, onDismissRequest = { moreExpanded = false }) {
-                    DropdownMenuItem(
-                        text = { Text("New folder") },
-                        leadingIcon = { MenuIcon(R.drawable.ic_create_new_folder) },
-                        onClick = {
-                            moreExpanded = false
-                            onNewFolder()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("New file") },
-                        leadingIcon = { MenuIcon(R.drawable.ic_note_add) },
-                        onClick = {
-                            moreExpanded = false
-                            onNewFile()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Select all") },
-                        leadingIcon = { MenuIcon(R.drawable.ic_check) },
-                        onClick = {
-                            moreExpanded = false
-                            viewModel.selectAllVisible()
-                        },
-                        enabled = state.visibleEntries.isNotEmpty(),
-                    )
-                    if (state.currentPlace is BrowsePlace.Directory) {
-                        DropdownMenuItem(
-                            text = { Text(if (currentFolderPinned) "Unpin this folder" else "Pin this folder") },
-                            leadingIcon = { MenuIcon(if (currentFolderPinned) R.drawable.ic_bookmark else R.drawable.ic_bookmark_border) },
-                            onClick = {
-                                moreExpanded = false
-                                viewModel.togglePinCurrentFolder()
-                            },
-                        )
-                    }
-                    HorizontalDivider()
-                    DropdownMenuItem(
-                        text = { Text("Refresh") },
-                        leadingIcon = { MenuIcon(R.drawable.ic_refresh) },
-                        onClick = {
-                            moreExpanded = false
-                            viewModel.refresh()
-                        },
-                    )
-                }
+            IconButton(onClick = { moreExpanded = true }) {
+                Icon(painter = painterResource(R.drawable.ic_more_vert), contentDescription = "More actions")
             }
         },
     )
+
+    if (sortExpanded) {
+        SortMenu(
+            expanded = true,
+            sortOrder = state.sortOrder.let { order -> order.field to order.direction },
+            onDismiss = { sortExpanded = false },
+            onSelect = { field ->
+                viewModel.chooseSort(field)
+                sortExpanded = false
+            },
+        )
+    }
+    if (moreExpanded) {
+        LatticeActionTray(
+            title = "More actions",
+            subtitle = state.currentTitle,
+            onDismissRequest = { moreExpanded = false },
+        ) {
+            TrayActionItem(
+                label = "New folder",
+                icon = R.drawable.ic_create_new_folder,
+                onClick = {
+                    moreExpanded = false
+                    onNewFolder()
+                },
+            )
+            TrayActionItem(
+                label = "New file",
+                icon = R.drawable.ic_note_add,
+                onClick = {
+                    moreExpanded = false
+                    onNewFile()
+                },
+            )
+            TrayActionItem(
+                label = "Select all",
+                icon = R.drawable.ic_check,
+                enabled = state.visibleEntries.isNotEmpty(),
+                onClick = {
+                    moreExpanded = false
+                    viewModel.selectAllVisible()
+                },
+            )
+            if (state.currentPlace is BrowsePlace.Directory) {
+                TrayActionItem(
+                    label = if (currentFolderPinned) "Unpin this folder" else "Pin this folder",
+                    icon = if (currentFolderPinned) R.drawable.ic_bookmark else R.drawable.ic_bookmark_border,
+                    onClick = {
+                        moreExpanded = false
+                        viewModel.togglePinCurrentFolder()
+                    },
+                )
+            }
+            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+            TrayActionItem(
+                label = "Refresh",
+                icon = R.drawable.ic_refresh,
+                onClick = {
+                    moreExpanded = false
+                    viewModel.refresh()
+                },
+            )
+        }
+    }
 }
 
 @Composable
@@ -721,35 +710,25 @@ private fun SortMenu(
     onDismiss: () -> Unit,
     onSelect: (SortField) -> Unit,
 ) {
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+    if (!expanded) return
+    val ascending = sortOrder.second == SortDirection.ASCENDING
+    LatticeActionTray(
+        title = "Sort by",
+        subtitle = "Tap the current field again to reverse the direction.",
+        onDismissRequest = onDismiss,
+    ) {
         SortField.entries.forEach { field ->
             val selected = sortOrder.first == field
-            val ascending = sortOrder.second == SortDirection.ASCENDING
-            DropdownMenuItem(
-                text = {
-                    Column {
-                        Text(field.label, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
-                        if (selected) {
-                            Text(
-                                text = if (ascending) "Ascending" else "Descending",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    }
+            TrayActionItem(
+                label = field.label,
+                subtitle = if (selected) {
+                    if (ascending) "Ascending" else "Descending"
+                } else {
+                    null
                 },
-                leadingIcon = {
-                    if (selected) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_arrow_upward),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = if (ascending) Modifier else Modifier.rotate(180f),
-                        )
-                    } else {
-                        Spacer(Modifier.size(24.dp))
-                    }
-                },
+                icon = if (selected) R.drawable.ic_arrow_upward else null,
+                iconRotation = if (selected && !ascending) 180f else 0f,
+                selected = selected,
                 onClick = { onSelect(field) },
             )
         }
@@ -1094,15 +1073,6 @@ private fun FileGridCard(
 }
 
 @Composable
-private fun MenuIcon(@DrawableRes icon: Int) {
-    Icon(
-        painter = painterResource(icon),
-        contentDescription = null,
-        modifier = Modifier.size(20.dp),
-    )
-}
-
-@Composable
 private fun FileActionsMenu(
     expanded: Boolean,
     onDismiss: () -> Unit,
@@ -1110,86 +1080,92 @@ private fun FileActionsMenu(
     pinned: Boolean,
     handlers: FileActionHandlers,
 ) {
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        DropdownMenuItem(
-            text = { Text(if (entry.isDirectory) "Open folder" else "Open") },
-            leadingIcon = { MenuIcon(if (entry.isDirectory) R.drawable.ic_folder else R.drawable.ic_file) },
+    if (!expanded) return
+    LatticeActionTray(
+        title = entry.name,
+        subtitle = if (entry.isDirectory) "Folder" else "${FileClassifier.formatLabel(entry)} · ${FileFormats.formatSize(entry.size)}",
+        onDismissRequest = onDismiss,
+    ) {
+        TrayActionItem(
+            label = if (entry.isDirectory) "Open folder" else "Open",
+            icon = if (entry.isDirectory) R.drawable.ic_folder else R.drawable.ic_file,
             onClick = {
                 onDismiss()
                 handlers.onOpen(entry)
             },
         )
         if (!entry.isDirectory && FileClassifier.supportsTextEditor(entry.name)) {
-            DropdownMenuItem(
-                text = { Text("Edit text") },
-                leadingIcon = { MenuIcon(R.drawable.ic_edit) },
+            TrayActionItem(
+                label = "Edit text",
+                icon = R.drawable.ic_edit,
                 onClick = {
                     onDismiss()
                     handlers.onEdit(entry)
                 },
             )
         }
-        DropdownMenuItem(
-            text = { Text(if (pinned) "Unpin" else "Pin") },
-            leadingIcon = { MenuIcon(if (pinned) R.drawable.ic_bookmark else R.drawable.ic_bookmark_border) },
+        TrayActionItem(
+            label = if (pinned) "Unpin" else "Pin",
+            icon = if (pinned) R.drawable.ic_bookmark else R.drawable.ic_bookmark_border,
             onClick = {
                 onDismiss()
                 handlers.onPin(entry)
             },
         )
-        HorizontalDivider()
-        DropdownMenuItem(
-            text = { Text("Copy to…") },
-            leadingIcon = { MenuIcon(R.drawable.ic_copy) },
+        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+        TrayActionItem(
+            label = "Copy to…",
+            icon = R.drawable.ic_copy,
             onClick = {
                 onDismiss()
                 handlers.onTransfer(OperationType.COPY, listOf(entry))
             },
         )
-        DropdownMenuItem(
-            text = { Text("Cut to…") },
-            leadingIcon = { MenuIcon(R.drawable.ic_cut) },
+        TrayActionItem(
+            label = "Cut to…",
+            icon = R.drawable.ic_cut,
             onClick = {
                 onDismiss()
                 handlers.onTransfer(OperationType.CUT, listOf(entry))
             },
         )
-        DropdownMenuItem(
-            text = { Text("Move to…") },
-            leadingIcon = { MenuIcon(R.drawable.ic_move) },
+        TrayActionItem(
+            label = "Move to…",
+            icon = R.drawable.ic_move,
             onClick = {
                 onDismiss()
                 handlers.onTransfer(OperationType.MOVE, listOf(entry))
             },
         )
-        DropdownMenuItem(
-            text = { Text("Rename…") },
-            leadingIcon = { MenuIcon(R.drawable.ic_edit) },
+        TrayActionItem(
+            label = "Rename…",
+            icon = R.drawable.ic_edit,
             onClick = {
                 onDismiss()
                 handlers.onRename(entry)
             },
         )
-        DropdownMenuItem(
-            text = { Text("Compress…") },
-            leadingIcon = { MenuIcon(R.drawable.ic_archive) },
+        TrayActionItem(
+            label = "Compress…",
+            icon = R.drawable.ic_archive,
             onClick = {
                 onDismiss()
                 handlers.onCompress(listOf(entry))
             },
         )
-        DropdownMenuItem(
-            text = { Text("Delete…") },
-            leadingIcon = { MenuIcon(R.drawable.ic_delete) },
+        TrayActionItem(
+            label = "Delete…",
+            icon = R.drawable.ic_delete,
+            destructive = true,
             onClick = {
                 onDismiss()
                 handlers.onDelete(listOf(entry))
             },
         )
-        HorizontalDivider()
-        DropdownMenuItem(
-            text = { Text("Properties") },
-            leadingIcon = { MenuIcon(R.drawable.ic_info) },
+        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+        TrayActionItem(
+            label = "Properties",
+            icon = R.drawable.ic_info,
             onClick = {
                 onDismiss()
                 handlers.onProperties(entry)
