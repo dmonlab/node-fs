@@ -7,6 +7,8 @@ import com.dmonlab.lattice.data.db.RemoteConnectionEntity
 import com.dmonlab.lattice.data.remote.ConnectionDraft
 import com.dmonlab.lattice.data.remote.friendlyRemoteError
 import com.dmonlab.lattice.data.remote.validateConnectionDraft
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -60,7 +62,7 @@ class NetworkViewModel(private val container: AppContainer) : ViewModel() {
         }
         _testState.value = TestUiState(testing = true, success = null, message = null)
         testJob = viewModelScope.launch {
-            runCatching { repository.test(draft) }
+            runCatching { withContext(Dispatchers.IO) { repository.test(draft) } }
                 .onSuccess { count ->
                     _testState.value = TestUiState(
                         testing = false,
@@ -81,7 +83,7 @@ class NetworkViewModel(private val container: AppContainer) : ViewModel() {
             return
         }
         viewModelScope.launch {
-            runCatching { repository.save(draft) }
+            runCatching { withContext(Dispatchers.IO) { repository.save(draft) } }
                 .onSuccess {
                     container.messages.show(if (draft.id == null) "Connection saved" else "Connection updated")
                     _events.tryEmit(NetworkEvent.Saved)

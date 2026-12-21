@@ -7,12 +7,14 @@ import coil.ImageLoaderFactory
 import coil.decode.GifDecoder
 import coil.decode.ImageDecoderDecoder
 import coil.decode.SvgDecoder
+import com.dmonlab.lattice.data.remote.LatticeSecurity
 
 class LatticeApplication : Application(), ImageLoaderFactory {
     val container: AppContainer by lazy { AppContainer(this) }
 
     override fun onCreate() {
         super.onCreate()
+        LatticeSecurity.installBouncyCastle()
         container.start()
     }
 

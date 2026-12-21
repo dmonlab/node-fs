@@ -27,6 +27,7 @@ class SftpBackend(
     private val sftp: SFTPClient
 
     init {
+        LatticeSecurity.installBouncyCastle()
         val learned = AtomicReference<String?>(null)
         ssh.addHostKeyVerifier(object : HostKeyVerifier {
             override fun verify(hostname: String, port: Int, key: PublicKey): Boolean {

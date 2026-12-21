@@ -10,7 +10,7 @@ A standalone Material 3 Expressive Android file manager (`com.dmonlab.lattice`) 
 - **Persistent queue** — Room-backed staged operations (`PENDING`, `RUNNING`, `CONFLICT`, `FAILED`, `DONE`, `SKIPPED`) for Copy, Cut, Move, Rename, Delete, Compress and Extract. Conflicts pause the item and offer Overwrite / Keep both / Skip; failed items can be retried or removed. The queue survives restarts; interrupted runs return to Staged and never auto-run.
 - **Archives** — ZIP, TAR, TAR.GZ and 7z via Apache Commons Compress + XZ. Create (Compress), browse contents, extract all through the queue, and preview individual entries. Extraction rejects path traversal.
 - **Remote & cloud** —
-  - SFTP (SSHJ) with trust-on-first-use SHA-256 host-key pinning
+  - SFTP (SSHJ) with trust-on-first-use SHA-256 host-key pinning and the bundled full BouncyCastle provider for X25519/Ed25519 (Android's built-in "BC" provider is stripped and otherwise fails Curve25519 with `no such algorithm: X25519`)
   - FTP and explicit-TLS FTPS (Commons Net)
   - SMB 2/3 shares (SMBJ), paths `/share/folder`
   - WebDAV over HTTPS or HTTP (OkHttp PROPFIND/GET)
@@ -67,7 +67,7 @@ Debug builds use the default debug signing config. Release signing is intentiona
 
 - `./gradlew :app:compileDebugKotlin` — **passes**.
 - `./gradlew :app:assembleDebug` — **passes** (22 MB debug APK produced).
-- `./gradlew :app:testDebugUnitTest` — **passes**, 50 JVM tests in `app/src/test/java/com/dmonlab/lattice/data/`:
+- `./gradlew :app:testDebugUnitTest` — **passes**, 51 JVM tests in `app/src/test/java/com/dmonlab/lattice/data/`:
   - `FileClassifierTest` — extensions, kinds, MIME types, format labels, filters and derived filter chips.
   - `FileBrowserLogicTest` — natural ordering, folder-first sorting by name/date/size/type, filtering.
   - `FileOpsTest` — copy/move/delete, unique names, filename sanitisation, validation, size measurement.
@@ -75,12 +75,13 @@ Debug builds use the default debug signing config. Release signing is intentiona
   - `ArchiveManagerTest` — ZIP/TAR/TAR.GZ/7z round-trips, listings, single-entry extraction, conflicts, zip-slip rejection.
   - `OperationEngineTest` — copy/cut/move/rename/delete/compress/extract, conflict pause, overwrite/keep-both/skip policies.
   - `RemoteModelsTest` — remote path normalisation, ports, connection draft validation, queue source encoding.
-- Emulator flow checks (API 36, software GPU) — **passes** with sample files in `Download`, `Pictures`, `Documents`, `Music` and `LatticeDemo`. Verified end-to-end: Home and storage summary; list/grid browsing with derived filter chips; Markdown viewer and editor save (confirmed on disk); PDF viewer; Properties sheet with MD5/SHA-1/SHA-256; archive browser entry preview; staged extract run; extract conflict resolved with Keep both (`Download (1)`); delete → Trash → Restore; images virtual collection, grid thumbnails and image viewer; new folder; new file from Markdown template → editor; compress staged/run (ZIP content verified); pin/unpin and Pinned tab; Network connections empty state. Bottom-tray UI verified on API 36: full-height connection editor tray (scrollable form, pinned Test/Save actions), file actions tray, rename tray (prefilled text selected), compress tray and destructive confirmation tray; other menus share the same `LatticeTray` / `LatticeActionTray` components. Screenshot evidence is in `/home/rgb/shared/lattice-files/screenshots/`. No crash trace was recorded.
-- **Not yet done:** live protocol connection tests against real/embedded SFTP/FTP/SMB/WebDAV/cloud endpoints (a local WebDAV test server was prepared but the shared emulator became contested mid-test); failure/retry queue path in the UI; Settings screen interaction; individual large-font spot checks for every tray variant; instrumentation tests.
+  - `LatticeSecurityTest` — bundled BouncyCastle provider exposes X25519 key factory/generator/agreement and Ed25519 keys under "BC".
+- Emulator flow checks (API 36, software GPU) — **passes** with sample files in `Download`, `Pictures`, `Documents`, `Music` and `LatticeDemo`. Verified end-to-end: Home and storage summary; list/grid browsing with derived filter chips; Markdown viewer and editor save (confirmed on disk); PDF viewer; Properties sheet with MD5/SHA-1/SHA-256; archive browser entry preview; staged extract run; extract conflict resolved with Keep both (`Download (1)`); delete → Trash → Restore; images virtual collection, grid thumbnails and image viewer; new folder; new file from Markdown template → editor; compress staged/run (ZIP content verified); pin/unpin and Pinned tab; Network connections empty state. Bottom-tray UI verified on API 36: full-height connection editor tray (scrollable form, pinned Test/Save actions), file actions tray, rename tray (prefilled text selected), compress tray, destructive confirmation tray, connection actions tray and remove-connection confirmation tray; other menus share the same `LatticeTray` / `LatticeActionTray` components. **Live SFTP verified** on API 36 against a temporary local OpenSSH 9.6 server with an Ed25519 host key and Curve25519 key exchange: connection Test reported items found, connection saved, directory listing/navigation worked, and a remote Markdown file downloaded for preview. Remote protocol work now runs off the main thread (Test/Save use `Dispatchers.IO`) so slow servers don't freeze the UI. Screenshot evidence is in `/home/rgb/shots/lattice-files/`. No crash trace was recorded.
+- **Not yet done:** live protocol connection tests against FTP/FTPS, SMB, WebDAV and cloud endpoints (SFTP is verified live); failure/retry queue path in the UI; Settings screen interaction; individual large-font spot checks for every tray variant; instrumentation tests.
 - Deprecation warnings remain for a few Compose 1.13 text/transform APIs (`PasswordVisualTransformation`, `BasicTextField` string overload, `VisualTransformation`/`OffsetMapping`, `rememberTransformableState`, `Slider`) plus `SevenZFile(File)` and `FTPClient.setDataTimeout`; they compile and work but can be migrated later.
 
 ## Suggested next steps
 
-1. Live-test remote backends against local FTP/SFTP/WebDAV/SMB servers and a SAF cloud provider on the emulator; fix any protocol/runtime issues found.
+1. Live-test the remaining remote backends against local FTP/FTPS/SMB/WebDAV servers and a SAF cloud provider on the emulator; fix any protocol/runtime issues found.
 2. Add instrumentation tests or a scripted emulator flow for the remaining UI paths (queue retry after an externally induced failure, Settings, on-device protocol tests).
 3. Add CI workflow running `:app:testDebugUnitTest` and `:app:assembleDebug`, and finalize project metadata if desired.
