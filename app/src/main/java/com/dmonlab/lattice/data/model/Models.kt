@@ -1,0 +1,159 @@
+package com.dmonlab.lattice.data.model
+
+import com.dmonlab.lattice.data.FileClassifier
+
+enum class FileKind(val label: String) {
+    FOLDER("Folder"),
+    IMAGE("Image"),
+    VIDEO("Video"),
+    AUDIO("Audio"),
+    PDF("PDF"),
+    DOCUMENT("Document"),
+    ARCHIVE("Archive"),
+    TEXT("Text & code"),
+    APK("App"),
+    OTHER("File"),
+}
+
+enum class FileFilter(val label: String) {
+    ALL("All"),
+    UNSORTED("Unsorted"),
+    PDFS("PDFs"),
+    IMAGES("Images"),
+    VIDEOS("Videos"),
+    AUDIO("Audio"),
+    DOCUMENTS("Docs"),
+    ARCHIVES("Archives"),
+    TEXT("Text"),
+    APPS("APKs"),
+    FOLDERS("Folders"),
+    PINNED("Pinned"),
+}
+
+enum class SortField(val label: String) {
+    NAME("Name"),
+    MODIFIED("Date modified"),
+    SIZE("Size"),
+    TYPE("File type"),
+}
+
+enum class SortDirection { ASCENDING, DESCENDING }
+
+data class SortOrder(
+    val field: SortField = SortField.NAME,
+    val direction: SortDirection = SortDirection.ASCENDING,
+)
+
+enum class ViewMode { LIST, GRID }
+
+enum class ThemeMode(val label: String) {
+    SYSTEM("System"),
+    LIGHT("Light"),
+    DARK("Dark"),
+}
+
+data class AppSettings(
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val dynamicColor: Boolean = true,
+    val viewMode: ViewMode = ViewMode.LIST,
+    val sortOrder: SortOrder = SortOrder(),
+)
+
+enum class QuickCategory(val title: String) {
+    DOWNLOADS("Downloads"),
+    IMAGES("Images"),
+    DOCUMENTS("Documents"),
+    AUDIO("Audio"),
+    ARCHIVES("Archives"),
+    TRASH("Trash");
+
+    val isVirtualCollection: Boolean
+        get() = this == IMAGES || this == DOCUMENTS || this == AUDIO || this == ARCHIVES
+
+    companion object {
+        fun fromName(value: String?): QuickCategory? = entries.firstOrNull { it.name == value }
+    }
+}
+
+/**
+ * One item in a local folder, a virtual collection, or a remote backend.
+ * For local items [remoteId] is null. For cloud-drive items [path] can be an opaque document URI.
+ */
+data class FileEntry(
+    val path: String,
+    val name: String,
+    val isDirectory: Boolean,
+    val size: Long,
+    val lastModified: Long,
+    val kind: FileKind = FileClassifier.kindFor(name, isDirectory),
+    val remoteId: Long? = null,
+) {
+    val key: String
+        get() = if (remoteId == null) "local:$path" else "remote:$remoteId:$path"
+}
+
+data class StorageRoot(
+    val id: String,
+    val label: String,
+    val path: String,
+    val isPrimary: Boolean,
+    val removable: Boolean,
+    val totalBytes: Long,
+    val freeBytes: Long,
+) {
+    val usedFraction: Float
+        get() = if (totalBytes <= 0L) 0f else ((totalBytes - freeBytes).coerceAtLeast(0L).toDouble() / totalBytes.toDouble()).toFloat().coerceIn(0f, 1f)
+}
+
+data class CategorySummary(
+    val counts: Map<QuickCategory, Int> = emptyMap(),
+    val sizes: Map<QuickCategory, Long> = emptyMap(),
+    val truncated: Boolean = false,
+)
+
+sealed interface BrowsePlace {
+    data object Home : BrowsePlace
+    data class Directory(val path: String) : BrowsePlace
+    data class Category(val category: QuickCategory) : BrowsePlace
+}
+
+data class Bookmark(
+    val id: Long = 0L,
+    val name: String,
+    val path: String,
+    val remoteId: Long? = null,
+    val parentPath: String? = null,
+    val isDirectory: Boolean = true,
+    val kind: FileKind = if (isDirectory) FileKind.FOLDER else FileKind.OTHER,
+    val createdAt: Long = 0L,
+) {
+    val key: String
+        get() = if (remoteId == null) "local:$path" else "remote:$remoteId:$path"
+}
+
+data class TrashItem(
+    val id: Long,
+    val name: String,
+    val originalPath: String,
+    val trashPath: String,
+    val isDirectory: Boolean,
+    val sizeBytes: Long,
+    val deletedAt: Long,
+)
+
+data class FileProperties(
+    val name: String,
+    val format: String,
+    val sizeBytes: Long,
+    val path: String,
+    val modifiedAt: Long,
+    val permissions: String,
+    val checksums: Map<String, String> = emptyMap(),
+    val itemCount: Int? = null,
+    val isDirectory: Boolean = false,
+)
+
+data class RemoteCrumb(
+    val label: String,
+    val path: String,
+)
