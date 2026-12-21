@@ -20,13 +20,12 @@ android {
         versionName = "1.0.0"
     }
 
-    // Optional release signing: all official DMonLab release packages share the
-    // Channeler release keystore configured by ~/.android-keystores/keystore.properties
-    // (falling back to the project root for local convenience). It holds storeFile,
-    // storePassword, keyAlias and keyPassword.
+    // Optional release signing: Node FS's own key properties are kept outside the repo at
+    // ~/.android-keystores/node-fs.properties (falling back to the project root for
+    // local convenience). It holds storeFile, storePassword, keyAlias and keyPassword.
     // When it is absent, release builds stay unsigned (debug builds are unaffected).
     val keystorePropertiesFile = listOf(
-        File(System.getProperty("user.home"), ".android-keystores/keystore.properties"),
+        File(System.getProperty("user.home"), ".android-keystores/node-fs.properties"),
         rootProject.file("keystore.properties"),
     ).firstOrNull { it.exists() }
     val keystoreProperties = Properties().apply {

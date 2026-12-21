@@ -119,12 +119,12 @@ jobs:
 
           keystore_dir="$HOME/.android-keystores"
           install -d -m 700 "$keystore_dir"
-          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$keystore_dir/channeler-release.jks"
-          chmod 600 "$keystore_dir/channeler-release.jks"
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$keystore_dir/node-fs-release.jks"
+          chmod 600 "$keystore_dir/node-fs-release.jks"
 
           umask 077
-          cat > "$keystore_dir/keystore.properties" <<EOF
-          storeFile=$keystore_dir/channeler-release.jks
+          cat > "$keystore_dir/node-fs.properties" <<EOF
+          storeFile=$keystore_dir/node-fs-release.jks
           storePassword=$RELEASE_KEYSTORE_PASSWORD
           keyAlias=$RELEASE_KEY_ALIAS
           keyPassword=$RELEASE_KEY_PASSWORD
@@ -136,7 +136,7 @@ jobs:
       - name: Verify release APK
         shell: bash
         env:
-          EXPECTED_CERT_SHA256: e1e124802d798144e3de96d791a5d7d4e19b1b3fdc6cb1347829123e7b837522
+          EXPECTED_CERT_SHA256: 7cf10721e76a01c7d953613754344573473ff95fedeaddcd899af547426f5d1f
         run: |
           set -euo pipefail
 

@@ -66,7 +66,7 @@ Manual DI lives in `AppContainer`; state is held by ViewModels with Room/DataSto
 # APK: app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Debug builds use the default debug signing config, the `Node FS Debug` label and `com.dmonlab.nodefs.debug` application ID so they can be installed alongside release builds; release/pre-release/beta/stable builds keep the official name and ID. Release signing reads the shared `~/.android-keystores/keystore.properties` (or a project-root `keystore.properties` for local convenience) with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`. Without it, release builds remain unsigned. Never commit `keystore.properties`, `*.jks` or `*.keystore`. On this VM, `assembleDebug` and `assembleRelease` automatically copy the built APK(s) to `/home/rgb/shared/node-fs/`.
+Debug builds use the default debug signing config, the `Node FS Debug` label and `com.dmonlab.nodefs.debug` application ID so they can be installed alongside release builds; release/pre-release/beta/stable builds keep the official name and ID. Release signing reads Node FS's own `~/.android-keystores/node-fs.properties` (or a project-root `keystore.properties` for local convenience) with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`. Without it, release builds remain unsigned. Never commit `keystore.properties`, `*.jks` or `*.keystore`. On this VM, `assembleDebug` and `assembleRelease` automatically copy the built APK(s) to `/home/rgb/shared/node-fs/`.
 
 ## Release process
 
