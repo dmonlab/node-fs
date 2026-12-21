@@ -59,6 +59,7 @@ data class BrowseUiState(
     val viewMode: ViewMode = ViewMode.LIST,
     val sortOrder: SortOrder = SortOrder(),
     val accessGranted: Boolean = false,
+    val heroDismissed: Boolean = false,
 ) {
     val currentPlace: BrowsePlace get() = stack.last()
     val isHome: Boolean get() = currentPlace is BrowsePlace.Home
@@ -116,7 +117,7 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
         }
         viewModelScope.launch {
             settings.settings.collect { prefs ->
-                _state.update { it.copy(viewMode = prefs.viewMode, sortOrder = prefs.sortOrder) }
+                _state.update { it.copy(viewMode = prefs.viewMode, sortOrder = prefs.sortOrder, heroDismissed = prefs.heroDismissed) }
                 recomputeVisible()
             }
         }
@@ -378,6 +379,12 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
     fun setViewMode(mode: ViewMode) {
         _state.update { it.copy(viewMode = mode) }
         viewModelScope.launch { settings.setViewMode(mode) }
+    }
+
+    fun dismissHero() {
+        if (!_state.value.accessGranted) return
+        _state.update { it.copy(heroDismissed = true) }
+        viewModelScope.launch { settings.setHeroDismissed(true) }
     }
 
     fun toggleSelection(path: String) {

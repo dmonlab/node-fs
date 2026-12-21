@@ -216,6 +216,7 @@ fun BrowseScreen(
                 onRequestAccess = requestAccess,
                 onOpenPinned = onOpenPinned,
                 onOpenBookmark = onOpenBookmark,
+                onDismissHero = viewModel::dismissHero,
             )
 
             is BrowsePlace.Category -> {

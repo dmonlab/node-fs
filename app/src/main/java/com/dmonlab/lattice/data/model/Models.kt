@@ -57,6 +57,7 @@ data class AppSettings(
     val dynamicColor: Boolean = true,
     val viewMode: ViewMode = ViewMode.LIST,
     val sortOrder: SortOrder = SortOrder(),
+    val heroDismissed: Boolean = false,
 )
 
 enum class QuickCategory(val title: String) {

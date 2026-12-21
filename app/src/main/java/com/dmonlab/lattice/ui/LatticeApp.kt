@@ -2,6 +2,7 @@ package com.dmonlab.lattice.ui
 
 import android.net.Uri
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -251,6 +252,7 @@ fun LatticeApp(container: AppContainer) {
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
+                    .consumeWindowInsets(innerPadding)
                     .then(if (isDetailRoute) Modifier.navigationBarsPadding() else Modifier),
             ) {
                 composable(ROUTE_BROWSE) {

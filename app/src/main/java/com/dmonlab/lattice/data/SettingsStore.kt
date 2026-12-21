@@ -30,6 +30,7 @@ class SettingsStore(context: Context) {
         val viewMode = stringPreferencesKey("view_mode")
         val sortField = stringPreferencesKey("sort_field")
         val sortDirection = stringPreferencesKey("sort_direction")
+        val heroDismissed = booleanPreferencesKey("hero_dismissed")
     }
 
     val settings: Flow<AppSettings> = dataStore.data
@@ -45,6 +46,7 @@ class SettingsStore(context: Context) {
                     field = prefs[Keys.sortField]?.let { value -> SortField.entries.firstOrNull { it.name == value } } ?: SortField.NAME,
                     direction = prefs[Keys.sortDirection]?.let { value -> SortDirection.entries.firstOrNull { it.name == value } } ?: SortDirection.ASCENDING,
                 ),
+                heroDismissed = prefs[Keys.heroDismissed] ?: false,
             )
         }
 
@@ -65,5 +67,9 @@ class SettingsStore(context: Context) {
             it[Keys.sortField] = order.field.name
             it[Keys.sortDirection] = order.direction.name
         }
+    }
+
+    suspend fun setHeroDismissed(dismissed: Boolean = true) {
+        dataStore.edit { it[Keys.heroDismissed] = dismissed }
     }
 }

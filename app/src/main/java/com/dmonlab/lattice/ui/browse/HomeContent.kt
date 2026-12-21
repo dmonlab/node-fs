@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -29,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
@@ -67,6 +69,7 @@ fun HomeContent(
     onRequestAccess: () -> Unit,
     onOpenPinned: () -> Unit,
     onOpenBookmark: (Bookmark) -> Unit,
+    onDismissHero: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
@@ -94,8 +97,10 @@ fun HomeContent(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item(key = "hero") {
-                HeroCard(accessGranted = state.accessGranted)
+            if (!state.heroDismissed) {
+                item(key = "hero") {
+                    HeroCard(accessGranted = state.accessGranted, onDismiss = onDismissHero)
+                }
             }
             if (!state.accessGranted) {
                 item(key = "access") {
@@ -162,7 +167,7 @@ fun HomeContent(
 }
 
 @Composable
-private fun HeroCard(accessGranted: Boolean) {
+private fun HeroCard(accessGranted: Boolean, onDismiss: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Box(
         modifier = Modifier
@@ -186,7 +191,24 @@ private fun HeroCard(accessGranted: Boolean) {
                     style = MaterialTheme.typography.labelLarge,
                     letterSpacing = 1.6.sp,
                     color = scheme.onPrimaryContainer.copy(alpha = 0.82f),
+                    modifier = Modifier.weight(1f),
                 )
+                TextButton(
+                    onClick = onDismiss,
+                    enabled = accessGranted,
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = scheme.onPrimaryContainer,
+                        disabledContentColor = scheme.onPrimaryContainer.copy(alpha = 0.38f),
+                    ),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_close),
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text("Dismiss")
+                }
             }
             Spacer(Modifier.height(16.dp))
             Text(
