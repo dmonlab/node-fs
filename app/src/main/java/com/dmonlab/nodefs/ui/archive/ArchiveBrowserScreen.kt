@@ -44,6 +44,7 @@ import com.dmonlab.nodefs.AppContainer
 import com.dmonlab.nodefs.R
 import com.dmonlab.nodefs.data.ArchiveEntryInfo
 import com.dmonlab.nodefs.data.ArchiveFormat
+import com.dmonlab.nodefs.data.model.TimestampFormat
 import com.dmonlab.nodefs.data.FileClassifier
 import com.dmonlab.nodefs.data.FileFormats
 import com.dmonlab.nodefs.ui.browse.FolderPickerSheet
@@ -157,6 +158,7 @@ fun ArchiveBrowserScreen(
                                     entry = entry,
                                     previewing = state.previewingPath == entry.path,
                                     enabled = state.previewingPath == null,
+                                    timestampFormat = state.timestampFormat,
                                     onClick = { viewModel.preview(entry) },
                                 )
                             }
@@ -242,6 +244,7 @@ private fun ArchiveEntryRow(
     entry: ArchiveEntryInfo,
     previewing: Boolean,
     enabled: Boolean,
+    timestampFormat: TimestampFormat,
     onClick: () -> Unit,
 ) {
     val name = entry.path.substringAfterLast('/').ifBlank { entry.path }
@@ -283,7 +286,7 @@ private fun ArchiveEntryRow(
                 text = buildString {
                     append(FileFormats.formatSize(entry.size))
                     entry.compressedSize?.let { append(" · packed ").append(FileFormats.formatSize(it)) }
-                    if (entry.lastModified > 0L) append(" · ").append(FileFormats.formatShortDate(entry.lastModified))
+                    if (entry.lastModified > 0L) append(" · ").append(FileFormats.formatTimestamp(entry.lastModified, timestampFormat))
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

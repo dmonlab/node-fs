@@ -20,6 +20,7 @@ import com.dmonlab.nodefs.data.model.SortDirection
 import com.dmonlab.nodefs.data.model.SortField
 import com.dmonlab.nodefs.data.model.SortOrder
 import com.dmonlab.nodefs.data.model.StorageRoot
+import com.dmonlab.nodefs.data.model.TimestampFormat
 import com.dmonlab.nodefs.data.model.TrashItem
 import com.dmonlab.nodefs.data.model.ViewMode
 import kotlinx.coroutines.CancellationException
@@ -58,6 +59,7 @@ data class BrowseUiState(
     val selectedPaths: Set<String> = emptySet(),
     val viewMode: ViewMode = ViewMode.LIST,
     val sortOrder: SortOrder = SortOrder(),
+    val timestampFormat: TimestampFormat = TimestampFormat.DATE_ONLY,
     val accessGranted: Boolean = false,
     val heroDismissed: Boolean = false,
 ) {
@@ -117,7 +119,14 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
         }
         viewModelScope.launch {
             settings.settings.collect { prefs ->
-                _state.update { it.copy(viewMode = prefs.viewMode, sortOrder = prefs.sortOrder, heroDismissed = prefs.heroDismissed) }
+                _state.update {
+                    it.copy(
+                        viewMode = prefs.viewMode,
+                        sortOrder = prefs.sortOrder,
+                        timestampFormat = prefs.timestampFormat,
+                        heroDismissed = prefs.heroDismissed,
+                    )
+                }
                 recomputeVisible()
             }
         }

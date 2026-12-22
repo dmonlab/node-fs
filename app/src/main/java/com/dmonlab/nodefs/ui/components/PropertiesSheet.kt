@@ -38,6 +38,7 @@ import com.dmonlab.nodefs.data.FileFormats
 import com.dmonlab.nodefs.data.LocalFileRepository
 import com.dmonlab.nodefs.data.model.FileEntry
 import com.dmonlab.nodefs.data.model.FileProperties
+import com.dmonlab.nodefs.data.model.TimestampFormat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -57,6 +58,7 @@ private sealed interface PropertiesUiState {
 fun PropertiesSheet(
     entry: FileEntry,
     localRepository: LocalFileRepository,
+    timestampFormat: TimestampFormat,
     onDismiss: () -> Unit,
     onMessage: (String) -> Unit,
 ) {
@@ -151,7 +153,7 @@ fun PropertiesSheet(
                         },
                     )
                     HorizontalDivider()
-                    LabeledValue(label = "Modified", value = FileFormats.formatDate(props.modifiedAt))
+                    LabeledValue(label = "Modified", value = FileFormats.formatTimestamp(props.modifiedAt, timestampFormat))
                     HorizontalDivider()
                     LabeledValue(label = "Permissions", value = props.permissions, monospace = true)
                     HorizontalDivider()

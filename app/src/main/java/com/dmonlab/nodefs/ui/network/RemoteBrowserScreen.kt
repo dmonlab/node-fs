@@ -44,6 +44,7 @@ import com.dmonlab.nodefs.R
 import com.dmonlab.nodefs.data.FileClassifier
 import com.dmonlab.nodefs.data.FileFormats
 import com.dmonlab.nodefs.data.model.FileEntry
+import com.dmonlab.nodefs.data.model.TimestampFormat
 import com.dmonlab.nodefs.ui.components.BackIconButton
 import com.dmonlab.nodefs.ui.components.EmptyState
 import com.dmonlab.nodefs.ui.components.NodeFsActionTray
@@ -178,6 +179,7 @@ fun RemoteBrowserScreen(
                                 entry = entry,
                                 pinned = entry.key in state.pinnedKeys,
                                 busy = state.busyPath != null,
+                                timestampFormat = state.timestampFormat,
                                 onClick = {
                                     if (state.busyPath == null) {
                                         if (entry.isDirectory) viewModel.openFolder(entry) else viewModel.preview(entry)
@@ -199,6 +201,7 @@ private fun RemoteRow(
     entry: FileEntry,
     pinned: Boolean,
     busy: Boolean,
+    timestampFormat: TimestampFormat,
     onClick: () -> Unit,
     onSave: () -> Unit,
     onPin: () -> Unit,
@@ -240,7 +243,7 @@ private fun RemoteRow(
                 }
             }
             Text(
-                text = remoteMetadata(entry),
+                text = remoteMetadata(entry, timestampFormat),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -258,7 +261,7 @@ private fun RemoteRow(
     if (menuExpanded) {
         NodeFsActionTray(
             title = entry.name,
-            subtitle = remoteMetadata(entry),
+            subtitle = remoteMetadata(entry, timestampFormat),
             onDismissRequest = { menuExpanded = false },
         ) {
             TrayActionItem(
@@ -291,8 +294,8 @@ private fun RemoteRow(
     }
 }
 
-private fun remoteMetadata(entry: FileEntry): String {
-    val modified = if (entry.lastModified > 0L) " · ${FileFormats.formatShortDate(entry.lastModified)}" else ""
+private fun remoteMetadata(entry: FileEntry, timestampFormat: TimestampFormat): String {
+    val modified = if (entry.lastModified > 0L) " · ${FileFormats.formatTimestamp(entry.lastModified, timestampFormat)}" else ""
     return if (entry.isDirectory) {
         "Folder$modified"
     } else {

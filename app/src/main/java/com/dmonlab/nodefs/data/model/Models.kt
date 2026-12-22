@@ -52,11 +52,18 @@ enum class ThemeMode(val label: String) {
     DARK("Dark"),
 }
 
+enum class TimestampFormat(val label: String) {
+    EXACT_TIME("Exact time"),
+    RELATIVE("Relative"),
+    DATE_ONLY("Date only"),
+}
+
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColor: Boolean = true,
     val viewMode: ViewMode = ViewMode.LIST,
     val sortOrder: SortOrder = SortOrder(),
+    val timestampFormat: TimestampFormat = TimestampFormat.DATE_ONLY,
     val heroDismissed: Boolean = false,
 )
 

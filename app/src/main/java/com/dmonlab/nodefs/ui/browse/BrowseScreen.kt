@@ -90,6 +90,7 @@ import com.dmonlab.nodefs.data.model.OperationType
 import com.dmonlab.nodefs.data.model.QuickCategory
 import com.dmonlab.nodefs.data.model.SortDirection
 import com.dmonlab.nodefs.data.model.SortField
+import com.dmonlab.nodefs.data.model.TimestampFormat
 import com.dmonlab.nodefs.data.model.TrashItem
 import com.dmonlab.nodefs.data.model.ViewMode
 import com.dmonlab.nodefs.ui.components.BackIconButton
@@ -252,6 +253,7 @@ fun BrowseScreen(
         PropertiesSheet(
             entry = entry,
             localRepository = container.localRepository,
+            timestampFormat = state.timestampFormat,
             onDismiss = { propertiesEntry = null },
             onMessage = container.messages::show,
         )
@@ -792,6 +794,7 @@ private fun FileListView(
                 selected = selected,
                 selectionMode = state.isSelectionMode,
                 pinned = entry.key in state.pinnedKeys,
+                timestampFormat = state.timestampFormat,
                 handlers = handlers,
                 onClick = {
                     if (state.isSelectionMode) viewModel.toggleSelection(entry.path) else viewModel.openEntry(entry)
@@ -812,6 +815,7 @@ private fun FileRow(
     selected: Boolean,
     selectionMode: Boolean,
     pinned: Boolean,
+    timestampFormat: TimestampFormat,
     handlers: FileActionHandlers,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
@@ -856,7 +860,7 @@ private fun FileRow(
                 }
             }
             Text(
-                text = listMetadata(entry),
+                text = listMetadata(entry, timestampFormat),
                 style = MaterialTheme.typography.bodySmall,
                 color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -886,10 +890,13 @@ private fun FileRow(
     }
 }
 
-private fun listMetadata(entry: FileEntry): String = if (entry.isDirectory) {
-    "Folder · Modified ${FileFormats.formatShortDate(entry.lastModified)}"
-} else {
-    "${FileClassifier.formatLabel(entry)} · ${FileFormats.formatSize(entry.size)} · ${FileFormats.formatShortDate(entry.lastModified)}"
+private fun listMetadata(entry: FileEntry, timestampFormat: TimestampFormat): String {
+    val timestamp = FileFormats.formatTimestamp(entry.lastModified, timestampFormat)
+    return if (entry.isDirectory) {
+        "Folder · Modified $timestamp"
+    } else {
+        "${FileClassifier.formatLabel(entry)} · ${FileFormats.formatSize(entry.size)} · $timestamp"
+    }
 }
 
 @Composable
@@ -1283,7 +1290,13 @@ private fun TrashContent(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(state.trashItems, key = { it.id }) { item ->
-                        TrashCard(item = item, onRestore = { onRestore(item) }, onDeleteForever = { onDeleteForever(item) }, onPreview = { onPreview(item) })
+                        TrashCard(
+                            item = item,
+                            timestampFormat = state.timestampFormat,
+                            onRestore = { onRestore(item) },
+                            onDeleteForever = { onDeleteForever(item) },
+                            onPreview = { onPreview(item) },
+                        )
                     }
                 }
             }
@@ -1294,6 +1307,7 @@ private fun TrashContent(
 @Composable
 private fun TrashCard(
     item: TrashItem,
+    timestampFormat: TimestampFormat,
     onRestore: () -> Unit,
     onDeleteForever: () -> Unit,
     onPreview: () -> Unit,
@@ -1324,7 +1338,7 @@ private fun TrashCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = "${FileFormats.formatSize(item.sizeBytes)} · Deleted ${FileFormats.formatDate(item.deletedAt)}",
+                        text = "${FileFormats.formatSize(item.sizeBytes)} · Deleted ${FileFormats.formatTimestamp(item.deletedAt, timestampFormat)}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

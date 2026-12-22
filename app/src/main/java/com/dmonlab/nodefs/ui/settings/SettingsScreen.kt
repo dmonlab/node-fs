@@ -46,12 +46,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dmonlab.nodefs.AppContainer
 import com.dmonlab.nodefs.BuildConfig
 import com.dmonlab.nodefs.R
+import com.dmonlab.nodefs.data.FileFormats
 import com.dmonlab.nodefs.data.StorageAccess
 import com.dmonlab.nodefs.data.model.AppSettings
 import com.dmonlab.nodefs.data.model.SortDirection
 import com.dmonlab.nodefs.data.model.SortField
 import com.dmonlab.nodefs.data.model.SortOrder
 import com.dmonlab.nodefs.data.model.ThemeMode
+import com.dmonlab.nodefs.data.model.TimestampFormat
 import com.dmonlab.nodefs.data.model.ViewMode
 import com.dmonlab.nodefs.ui.components.BackIconButton
 import com.dmonlab.nodefs.ui.components.NodeFsBrandMark
@@ -206,6 +208,41 @@ fun SettingsScreen(
                             label = { Text("Descending") },
                         )
                     }
+                }
+            }
+
+            item(key = "timestamps") {
+                SettingsSection(title = "Dates & timestamps") {
+                    Text("Timestamp style", style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "How modified dates appear in file lists, remote folders, archives, Trash and Properties. Date only hides the time and relative ages.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        TimestampFormat.entries.forEach { format ->
+                            FilterChip(
+                                selected = settings.timestampFormat == format,
+                                onClick = { scope.launch { container.settingsStore.setTimestampFormat(format) } },
+                                label = { Text(format.label) },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = when (settings.timestampFormat) {
+                            TimestampFormat.EXACT_TIME -> "Example: ${FileFormats.formatTimestamp(System.currentTimeMillis(), TimestampFormat.EXACT_TIME)}"
+                            TimestampFormat.RELATIVE -> "Example: ${FileFormats.formatRelativeTime(System.currentTimeMillis() - 60_000L)}"
+                            TimestampFormat.DATE_ONLY -> "Example: ${FileFormats.formatTimestamp(System.currentTimeMillis(), TimestampFormat.DATE_ONLY)}"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
                 }
             }
 

@@ -11,6 +11,7 @@ import com.dmonlab.nodefs.data.FileOps
 import com.dmonlab.nodefs.data.model.FileEntry
 import com.dmonlab.nodefs.data.model.RemoteCrumb
 import com.dmonlab.nodefs.data.model.SortOrder
+import com.dmonlab.nodefs.data.model.TimestampFormat
 import com.dmonlab.nodefs.data.remote.RemoteType
 import com.dmonlab.nodefs.data.remote.friendlyRemoteError
 import com.dmonlab.nodefs.data.remote.remoteType
@@ -42,6 +43,7 @@ data class RemoteUiState(
     val pinnedKeys: Set<String> = emptySet(),
     val busyPath: String? = null,
     val busyLabel: String? = null,
+    val timestampFormat: TimestampFormat = TimestampFormat.DATE_ONLY,
 ) {
     val currentPath: String get() = crumbs.lastOrNull()?.path.orEmpty()
     val canGoUp: Boolean get() = crumbs.size > 1
@@ -75,6 +77,11 @@ class RemoteBrowserViewModel(
     val events = _events.asSharedFlow()
 
     init {
+        viewModelScope.launch {
+            container.settingsStore.settings.collect { prefs ->
+                _state.update { it.copy(timestampFormat = prefs.timestampFormat) }
+            }
+        }
         viewModelScope.launch {
             bookmarks.bookmarks.collect { items ->
                 val keys = items.filter { it.remoteId == connectionId }.mapTo(mutableSetOf()) { it.key }

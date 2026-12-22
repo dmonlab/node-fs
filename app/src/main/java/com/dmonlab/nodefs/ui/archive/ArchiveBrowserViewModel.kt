@@ -8,6 +8,7 @@ import com.dmonlab.nodefs.data.ArchiveEntryInfo
 import com.dmonlab.nodefs.data.ArchiveListing
 import com.dmonlab.nodefs.data.FileOps
 import com.dmonlab.nodefs.data.model.OperationType
+import com.dmonlab.nodefs.data.model.TimestampFormat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,6 +29,7 @@ data class ArchiveUiState(
     val error: String? = null,
     val listing: ArchiveListing? = null,
     val previewingPath: String? = null,
+    val timestampFormat: TimestampFormat = TimestampFormat.DATE_ONLY,
 )
 
 sealed interface ArchiveEvent {
@@ -53,6 +55,11 @@ class ArchiveBrowserViewModel(
     val events = _events.asSharedFlow()
 
     init {
+        viewModelScope.launch {
+            container.settingsStore.settings.collect { prefs ->
+                _state.update { it.copy(timestampFormat = prefs.timestampFormat) }
+            }
+        }
         load()
     }
 

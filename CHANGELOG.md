@@ -5,6 +5,8 @@ All notable changes to Node FS are documented here. The `## <version>` section m
 
 ## Unreleased
 
+- Added Settings → Dates & timestamps with Exact time, Relative ("1 min ago") and Date only styles, applied to local file lists, remote folders, archive entries, Trash and Properties.
+- Declared `REQUEST_INSTALL_PACKAGES` so APK "Open with → Package installer" launches the system installer instead of closing silently; Android asks once to allow installing unknown apps from Node FS.
 - Android 12+ splash uses a black background for consistency with stock Google apps.
 - Reject copy/move/cut when the existing destination candidate contains the source, preventing overwrite resolution from deleting the source.
 - Treat rename as case-only only when source and destination resolve to the same directory entry, fixing conflicts on case-sensitive volumes, hard links and symlinks.
