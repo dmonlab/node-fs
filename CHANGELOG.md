@@ -3,6 +3,12 @@
 All notable changes to Node FS are documented here. The `## <version>` section matching
 `versionName` in `app/build.gradle.kts` is published as the GitHub release notes.
 
+## Unreleased
+
+- Android 12+ splash uses a black background for consistency with stock Google apps.
+- Reject copy/move/cut when the existing destination candidate contains the source, preventing overwrite resolution from deleting the source.
+- Treat rename as case-only only when source and destination resolve to the same directory entry, fixing conflicts on case-sensitive volumes, hard links and symlinks.
+
 ## 1.0.0
 
 First stable release of Node FS.
