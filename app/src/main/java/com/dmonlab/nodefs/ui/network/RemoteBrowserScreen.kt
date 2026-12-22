@@ -44,9 +44,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dmonlab.nodefs.R
-import com.dmonlab.nodefs.data.FileClassifier
 import com.dmonlab.nodefs.data.FileFormats
 import com.dmonlab.nodefs.data.model.FileEntry
+import com.dmonlab.nodefs.data.model.RefreshControls
 import com.dmonlab.nodefs.data.model.TimestampFormat
 import com.dmonlab.nodefs.ui.components.BackIconButton
 import com.dmonlab.nodefs.ui.components.EmptyState
@@ -105,8 +105,10 @@ fun RemoteBrowserScreen(
                 },
                 navigationIcon = { BackIconButton(onClick = goBack) },
                 actions = {
-                    IconButton(onClick = viewModel::refresh, enabled = state.busyPath == null) {
-                        Icon(painter = painterResource(R.drawable.ic_refresh), contentDescription = "Refresh")
+                    if (state.refreshControls != RefreshControls.PULL_ONLY) {
+                        IconButton(onClick = viewModel::refresh, enabled = state.busyPath == null) {
+                            Icon(painter = painterResource(R.drawable.ic_refresh), contentDescription = "Refresh")
+                        }
                     }
                 },
             )
@@ -151,6 +153,7 @@ fun RemoteBrowserScreen(
             PullToRefreshBox(
                 isRefreshing = state.refreshing,
                 onRefresh = viewModel::refresh,
+                enabled = state.refreshControls != RefreshControls.BUTTON_ONLY,
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
@@ -187,7 +190,7 @@ fun RemoteBrowserScreen(
                             EmptyState(
                                 icon = R.drawable.ic_folder,
                                 title = "This remote folder is empty",
-                                message = "No files or folders were returned here. Pull down or use Refresh to check again.",
+                                message = "No files or folders were returned here. Try refreshing to check again.",
                             )
                         }
 
@@ -317,10 +320,10 @@ private fun RemoteRow(
 }
 
 private fun remoteMetadata(entry: FileEntry, timestampFormat: TimestampFormat): String {
-    val modified = if (entry.lastModified > 0L) " · ${FileFormats.formatTimestamp(entry.lastModified, timestampFormat)}" else ""
+    val timestamp = if (entry.lastModified > 0L) FileFormats.formatTimestamp(entry.lastModified, timestampFormat) else null
     return if (entry.isDirectory) {
-        "Folder$modified"
+        timestamp?.let { "Modified $it" } ?: "Folder"
     } else {
-        "${FileFormats.formatSize(entry.size.coerceAtLeast(0L))} · ${FileClassifier.formatLabel(entry)}$modified"
+        listOfNotNull(FileFormats.formatSize(entry.size.coerceAtLeast(0L)), timestamp).joinToString(" · ")
     }
 }

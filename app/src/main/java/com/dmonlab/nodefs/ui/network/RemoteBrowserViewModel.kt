@@ -10,6 +10,7 @@ import com.dmonlab.nodefs.data.FileFormats
 import com.dmonlab.nodefs.data.FileOps
 import com.dmonlab.nodefs.data.model.FileEntry
 import com.dmonlab.nodefs.data.model.RemoteCrumb
+import com.dmonlab.nodefs.data.model.RefreshControls
 import com.dmonlab.nodefs.data.model.SortOrder
 import com.dmonlab.nodefs.data.model.TimestampFormat
 import com.dmonlab.nodefs.data.remote.RemoteType
@@ -45,6 +46,7 @@ data class RemoteUiState(
     val busyLabel: String? = null,
     val refreshing: Boolean = false,
     val timestampFormat: TimestampFormat = TimestampFormat.DATE_ONLY,
+    val refreshControls: RefreshControls = RefreshControls.PULL_ONLY,
 ) {
     val currentPath: String get() = crumbs.lastOrNull()?.path.orEmpty()
     val canGoUp: Boolean get() = crumbs.size > 1
@@ -80,7 +82,7 @@ class RemoteBrowserViewModel(
     init {
         viewModelScope.launch {
             container.settingsStore.settings.collect { prefs ->
-                _state.update { it.copy(timestampFormat = prefs.timestampFormat) }
+                _state.update { it.copy(timestampFormat = prefs.timestampFormat, refreshControls = prefs.refreshControls) }
             }
         }
         viewModelScope.launch {

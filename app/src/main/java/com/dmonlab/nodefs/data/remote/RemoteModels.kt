@@ -53,6 +53,15 @@ fun RemoteConnectionEntity.startPath(): String = when (remoteType()) {
     else -> normalizeRemotePath(rootPath.ifBlank { "/" })
 }
 
+/**
+ * Saved connections that represent attached/cloud storage on Home: cloud drives, WebDAV and SMB.
+ * SFTP/FTP/FTPS are transfer connections and stay on the Network screen only.
+ */
+fun RemoteConnectionEntity.isStorageCardSource(): Boolean = when (remoteType()) {
+    RemoteType.SFTP, RemoteType.FTP, RemoteType.FTPS -> false
+    RemoteType.SMB, RemoteType.WEBDAV, RemoteType.CLOUD -> true
+}
+
 fun RemoteType.typeIconName(): String = when (this) {
     RemoteType.SFTP -> "terminal"
     RemoteType.FTP, RemoteType.FTPS, RemoteType.SMB -> "server"

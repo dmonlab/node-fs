@@ -7,6 +7,7 @@ import com.dmonlab.nodefs.data.ArchiveFormat
 import com.dmonlab.nodefs.data.FileClassifier
 import com.dmonlab.nodefs.data.FileTemplates
 import com.dmonlab.nodefs.data.filterAndSortEntries
+import com.dmonlab.nodefs.data.db.RemoteConnectionEntity
 import com.dmonlab.nodefs.data.model.Bookmark
 import com.dmonlab.nodefs.data.model.BrowsePlace
 import com.dmonlab.nodefs.data.model.CategorySummary
@@ -16,6 +17,7 @@ import com.dmonlab.nodefs.data.model.FileKind
 import com.dmonlab.nodefs.data.model.OperationStatus
 import com.dmonlab.nodefs.data.model.OperationType
 import com.dmonlab.nodefs.data.model.QuickCategory
+import com.dmonlab.nodefs.data.model.RefreshControls
 import com.dmonlab.nodefs.data.model.SortDirection
 import com.dmonlab.nodefs.data.model.SortField
 import com.dmonlab.nodefs.data.model.SortOrder
@@ -23,6 +25,7 @@ import com.dmonlab.nodefs.data.model.StorageRoot
 import com.dmonlab.nodefs.data.model.TimestampFormat
 import com.dmonlab.nodefs.data.model.TrashItem
 import com.dmonlab.nodefs.data.model.ViewMode
+import com.dmonlab.nodefs.data.remote.isStorageCardSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -45,6 +48,7 @@ sealed interface BrowseEvent {
 data class BrowseUiState(
     val stack: List<BrowsePlace> = listOf(BrowsePlace.Home),
     val roots: List<StorageRoot> = emptyList(),
+    val storageConnections: List<RemoteConnectionEntity> = emptyList(),
     val entries: List<FileEntry> = emptyList(),
     val visibleEntries: List<FileEntry> = emptyList(),
     val availableFilters: List<FileFilter> = listOf(FileFilter.ALL, FileFilter.UNSORTED),
@@ -61,6 +65,7 @@ data class BrowseUiState(
     val viewMode: ViewMode = ViewMode.LIST,
     val sortOrder: SortOrder = SortOrder(),
     val timestampFormat: TimestampFormat = TimestampFormat.DATE_ONLY,
+    val refreshControls: RefreshControls = RefreshControls.PULL_ONLY,
     val accessGranted: Boolean = false,
     val heroDismissed: Boolean = false,
 ) {
@@ -125,10 +130,16 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
                         viewMode = prefs.viewMode,
                         sortOrder = prefs.sortOrder,
                         timestampFormat = prefs.timestampFormat,
+                        refreshControls = prefs.refreshControls,
                         heroDismissed = prefs.heroDismissed,
                     )
                 }
                 recomputeVisible()
+            }
+        }
+        viewModelScope.launch {
+            container.remoteRepository.connections.collect { connections ->
+                _state.update { it.copy(storageConnections = connections.filter { connection -> connection.isStorageCardSource() }) }
             }
         }
         viewModelScope.launch {

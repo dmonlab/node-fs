@@ -5,6 +5,9 @@ All notable changes to Node FS are documented here. The `## <version>` section m
 
 ## Unreleased
 
+- Added Settings → Refresh controls with Pull only (default, Refresh buttons removed), Button only (pull-to-refresh disabled) and Both. Refresh buttons now appear on Home, in Browse's More tray and in the remote browser only when enabled.
+- Reworked Home storage cards: a single card spans full width, and external storage plus cloud/network sources (SMB, WebDAV, cloud drives; not SFTP/FTP) share the row two-up. Saved cloud cards are tappable to open their remote browser.
+- Removed redundant file-type descriptions from local/remote file rows, grid cards, the action tray and pinned cards so metadata no longer clips; format details remain in the preview header and Properties.
 - Added pull-to-refresh on Home, local folders/virtual collections, Trash and remote folders. Listings do not auto-refresh on external changes, so pulling down (or Refresh) reloads them.
 - Adopted the m3e-template predictive-back fix: enabled `OnBackInvokedCallback`, added shared-axis slide transitions with explicit predictive pop enter/exit transitions, and let `NavHost` handle back on clean Viewer/Archive/Editor screens and remote roots.
 - Added Settings → Dates & timestamps with Exact time, Relative ("1 min ago") and Date only styles, applied to local file lists, remote folders, archive entries, Trash and Properties.

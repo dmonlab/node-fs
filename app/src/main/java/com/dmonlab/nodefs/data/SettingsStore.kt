@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.dmonlab.nodefs.data.model.AppSettings
+import com.dmonlab.nodefs.data.model.RefreshControls
 import com.dmonlab.nodefs.data.model.SortDirection
 import com.dmonlab.nodefs.data.model.SortField
 import com.dmonlab.nodefs.data.model.SortOrder
@@ -32,6 +33,7 @@ class SettingsStore(context: Context) {
         val sortField = stringPreferencesKey("sort_field")
         val sortDirection = stringPreferencesKey("sort_direction")
         val timestampFormat = stringPreferencesKey("timestamp_format")
+        val refreshControls = stringPreferencesKey("refresh_controls")
         val heroDismissed = booleanPreferencesKey("hero_dismissed")
     }
 
@@ -49,6 +51,7 @@ class SettingsStore(context: Context) {
                     direction = prefs[Keys.sortDirection]?.let { value -> SortDirection.entries.firstOrNull { it.name == value } } ?: SortDirection.ASCENDING,
                 ),
                 timestampFormat = prefs[Keys.timestampFormat]?.let { value -> TimestampFormat.entries.firstOrNull { it.name == value } } ?: TimestampFormat.DATE_ONLY,
+                refreshControls = prefs[Keys.refreshControls]?.let { value -> RefreshControls.entries.firstOrNull { it.name == value } } ?: RefreshControls.PULL_ONLY,
                 heroDismissed = prefs[Keys.heroDismissed] ?: false,
             )
         }
@@ -74,6 +77,10 @@ class SettingsStore(context: Context) {
 
     suspend fun setTimestampFormat(format: TimestampFormat) {
         dataStore.edit { it[Keys.timestampFormat] = format.name }
+    }
+
+    suspend fun setRefreshControls(controls: RefreshControls) {
+        dataStore.edit { it[Keys.refreshControls] = controls.name }
     }
 
     suspend fun setHeroDismissed(dismissed: Boolean = true) {

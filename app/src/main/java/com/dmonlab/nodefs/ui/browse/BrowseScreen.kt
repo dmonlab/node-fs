@@ -83,6 +83,7 @@ import com.dmonlab.nodefs.data.ArchiveFormat
 import com.dmonlab.nodefs.data.FileClassifier
 import com.dmonlab.nodefs.data.FileFormats
 import com.dmonlab.nodefs.data.StorageAccess
+import com.dmonlab.nodefs.data.db.RemoteConnectionEntity
 import com.dmonlab.nodefs.data.model.Bookmark
 import com.dmonlab.nodefs.data.model.BrowsePlace
 import com.dmonlab.nodefs.data.model.FileEntry
@@ -90,6 +91,7 @@ import com.dmonlab.nodefs.data.model.FileFilter
 import com.dmonlab.nodefs.data.model.FileKind
 import com.dmonlab.nodefs.data.model.OperationType
 import com.dmonlab.nodefs.data.model.QuickCategory
+import com.dmonlab.nodefs.data.model.RefreshControls
 import com.dmonlab.nodefs.data.model.SortDirection
 import com.dmonlab.nodefs.data.model.SortField
 import com.dmonlab.nodefs.data.model.TimestampFormat
@@ -138,6 +140,7 @@ fun BrowseScreen(
     onOpenSettings: () -> Unit,
     onOpenPinned: () -> Unit,
     onOpenBookmark: (Bookmark) -> Unit,
+    onOpenRemote: (RemoteConnectionEntity) -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -220,6 +223,7 @@ fun BrowseScreen(
                 onRequestAccess = requestAccess,
                 onOpenPinned = onOpenPinned,
                 onOpenBookmark = onOpenBookmark,
+                onOpenRemote = onOpenRemote,
                 onDismissHero = viewModel::dismissHero,
             )
 
@@ -510,6 +514,7 @@ private fun BrowserContent(
             PullToRefreshBox(
                 isRefreshing = state.refreshing,
                 onRefresh = viewModel::refresh,
+                enabled = state.refreshControls != RefreshControls.BUTTON_ONLY,
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
@@ -723,15 +728,17 @@ private fun BrowserTopBar(
                     },
                 )
             }
-            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-            TrayActionItem(
-                label = "Refresh",
-                icon = R.drawable.ic_refresh,
-                onClick = {
-                    moreExpanded = false
-                    viewModel.refresh()
-                },
-            )
+            if (state.refreshControls != RefreshControls.PULL_ONLY) {
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                TrayActionItem(
+                    label = "Refresh",
+                    icon = R.drawable.ic_refresh,
+                    onClick = {
+                        moreExpanded = false
+                        viewModel.refresh()
+                    },
+                )
+            }
         }
     }
 }
@@ -923,9 +930,9 @@ private fun FileRow(
 private fun listMetadata(entry: FileEntry, timestampFormat: TimestampFormat): String {
     val timestamp = FileFormats.formatTimestamp(entry.lastModified, timestampFormat)
     return if (entry.isDirectory) {
-        "Folder · Modified $timestamp"
+        "Modified $timestamp"
     } else {
-        "${FileClassifier.formatLabel(entry)} · ${FileFormats.formatSize(entry.size)} · $timestamp"
+        "${FileFormats.formatSize(entry.size)} · $timestamp"
     }
 }
 
@@ -1099,7 +1106,7 @@ private fun FileGridCard(
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = if (entry.isDirectory) "Folder" else "${FileFormats.formatSize(entry.size)} · ${FileClassifier.formatLabel(entry)}",
+                    text = if (entry.isDirectory) "Folder" else FileFormats.formatSize(entry.size),
                     style = MaterialTheme.typography.bodySmall,
                     color = if (selected) scheme.onSecondaryContainer.copy(alpha = 0.8f) else scheme.onSurfaceVariant,
                     maxLines = 1,
@@ -1121,7 +1128,7 @@ private fun FileActionsMenu(
     if (!expanded) return
     NodeFsActionTray(
         title = entry.name,
-        subtitle = if (entry.isDirectory) "Folder" else "${FileClassifier.formatLabel(entry)} · ${FileFormats.formatSize(entry.size)}",
+        subtitle = if (entry.isDirectory) "Folder" else FileFormats.formatSize(entry.size),
         onDismissRequest = onDismiss,
     ) {
         TrayActionItem(
@@ -1307,6 +1314,7 @@ private fun TrashContent(
         PullToRefreshBox(
             isRefreshing = isRefreshing,
             onRefresh = onRefresh,
+            enabled = state.refreshControls != RefreshControls.BUTTON_ONLY,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(top = padding.calculateTopPadding()),

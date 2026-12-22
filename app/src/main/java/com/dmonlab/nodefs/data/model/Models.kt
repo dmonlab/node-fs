@@ -58,12 +58,19 @@ enum class TimestampFormat(val label: String) {
     DATE_ONLY("Date only"),
 }
 
+enum class RefreshControls(val label: String) {
+    BOTH("Both"),
+    PULL_ONLY("Pull only"),
+    BUTTON_ONLY("Button only"),
+}
+
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColor: Boolean = true,
     val viewMode: ViewMode = ViewMode.LIST,
     val sortOrder: SortOrder = SortOrder(),
     val timestampFormat: TimestampFormat = TimestampFormat.DATE_ONLY,
+    val refreshControls: RefreshControls = RefreshControls.PULL_ONLY,
     val heroDismissed: Boolean = false,
 )
 

@@ -49,6 +49,7 @@ import com.dmonlab.nodefs.R
 import com.dmonlab.nodefs.data.FileFormats
 import com.dmonlab.nodefs.data.StorageAccess
 import com.dmonlab.nodefs.data.model.AppSettings
+import com.dmonlab.nodefs.data.model.RefreshControls
 import com.dmonlab.nodefs.data.model.SortDirection
 import com.dmonlab.nodefs.data.model.SortField
 import com.dmonlab.nodefs.data.model.SortOrder
@@ -239,6 +240,41 @@ fun SettingsScreen(
                             TimestampFormat.EXACT_TIME -> "Example: ${FileFormats.formatTimestamp(System.currentTimeMillis(), TimestampFormat.EXACT_TIME)}"
                             TimestampFormat.RELATIVE -> "Example: ${FileFormats.formatRelativeTime(System.currentTimeMillis() - 60_000L)}"
                             TimestampFormat.DATE_ONLY -> "Example: ${FileFormats.formatTimestamp(System.currentTimeMillis(), TimestampFormat.DATE_ONLY)}"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+
+            item(key = "refresh") {
+                SettingsSection(title = "Refresh controls") {
+                    Text("Show refresh actions", style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Choose whether to refresh by pulling down in lists, with Refresh buttons in Home, Browse and remote folders, or both.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        RefreshControls.entries.forEach { controls ->
+                            FilterChip(
+                                selected = settings.refreshControls == controls,
+                                onClick = { scope.launch { container.settingsStore.setRefreshControls(controls) } },
+                                label = { Text(controls.label) },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = when (settings.refreshControls) {
+                            RefreshControls.PULL_ONLY -> "Refresh buttons are hidden. Pull down in lists to refresh."
+                            RefreshControls.BUTTON_ONLY -> "Pull-to-refresh is disabled. Use the Refresh buttons instead."
+                            RefreshControls.BOTH -> "Refresh buttons are shown and pull-to-refresh stays active."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary,

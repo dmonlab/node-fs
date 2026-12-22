@@ -33,7 +33,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dmonlab.nodefs.R
-import com.dmonlab.nodefs.data.FileClassifier
 import com.dmonlab.nodefs.data.model.Bookmark
 import com.dmonlab.nodefs.ui.components.EmptyState
 import com.dmonlab.nodefs.ui.components.NodeFsIconTile
@@ -92,17 +91,15 @@ fun PinsScreen(
 private fun pinnedSubtitle(bookmark: Bookmark, rootLabels: Map<String, String>): String {
     if (bookmark.remoteId != null) {
         val connection = rootLabels["remote:${bookmark.remoteId}"] ?: "Remote"
-        val type = if (bookmark.isDirectory) "Folder" else FileClassifier.formatLabel(bookmark.name, bookmark.kind)
+        val type = if (bookmark.isDirectory) "Folder" else "File"
         return "$connection · $type"
     }
-    val kind = when {
-        bookmark.isDirectory -> {
-            val rootLabel = rootLabels[bookmark.path]
-            if (rootLabel != null) rootLabel else "Folder · ${File(bookmark.path).parent ?: bookmark.path}"
-        }
-        else -> FileClassifier.formatLabel(bookmark.name, bookmark.kind)
+    if (bookmark.isDirectory) {
+        val rootLabel = rootLabels[bookmark.path]
+        val label = if (rootLabel != null) rootLabel else "Folder · ${File(bookmark.path).parent ?: bookmark.path}"
+        return label
     }
-    return "$kind · ${bookmark.path}"
+    return bookmark.path
 }
 
 @Composable

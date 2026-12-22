@@ -3,9 +3,11 @@ package com.dmonlab.nodefs.data
 import com.dmonlab.nodefs.data.remote.ConnectionDraft
 import com.dmonlab.nodefs.data.remote.RemoteType
 import com.dmonlab.nodefs.data.remote.effectivePort
+import com.dmonlab.nodefs.data.remote.isStorageCardSource
 import com.dmonlab.nodefs.data.remote.joinRemotePath
 import com.dmonlab.nodefs.data.remote.normalizeRemotePath
 import com.dmonlab.nodefs.data.remote.validateConnectionDraft
+import com.dmonlab.nodefs.data.db.RemoteConnectionEntity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -74,5 +76,16 @@ class RemoteModelsTest {
         val encoded = QueueRepository.encodeSources(paths)
         assertEquals(paths, QueueRepository.decodeSources(encoded))
         assertEquals(30L * 24L * 60L * 60L * 1000L, QueueRepository.TRASH_RETENTION_MS)
+    }
+
+    @Test
+    fun storageCardSourcesExcludeFileTransferConnections() {
+        fun connection(type: RemoteType) = RemoteConnectionEntity(name = type.label, type = type.name)
+        assertEquals(false, connection(RemoteType.SFTP).isStorageCardSource())
+        assertEquals(false, connection(RemoteType.FTP).isStorageCardSource())
+        assertEquals(false, connection(RemoteType.FTPS).isStorageCardSource())
+        assertEquals(true, connection(RemoteType.SMB).isStorageCardSource())
+        assertEquals(true, connection(RemoteType.WEBDAV).isStorageCardSource())
+        assertEquals(true, connection(RemoteType.CLOUD).isStorageCardSource())
     }
 }

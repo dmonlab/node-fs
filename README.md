@@ -8,8 +8,8 @@ A standalone Material 3 Expressive Android file manager (`com.dmonlab.nodefs`) b
 
 ## What is implemented
 
-- **Local storage & navigation** — Storage roots (internal storage and mounted SD/external volumes), quick access for Downloads, Images, Documents, Audio, Archives and Trash. Images/Documents/Audio/Archives are virtual collections scanned across mounted volumes. List/grid toggle, sort by name, date modified, size or type with direction, and derived filter chips (`All`, `Unsorted`, `PDFs`, `Images`, …). Pull down to refresh Home, local folders, virtual collections, Trash and remote folders; external filesystem changes appear immediately after a pull or Refresh.
-- **Metadata** — Properties bottom sheet with format, recursive size/count, full path, modified date, POSIX permissions and MD5 / SHA-1 / SHA-256 checksums. Settings → Dates & timestamps switches modified dates between exact date and time, relative ages such as "1 min ago", and date-only display across local lists, remote folders, archives, Trash and Properties.
+- **Local storage & navigation** — Storage roots (internal storage and mounted SD/external volumes), quick access for Downloads, Images, Documents, Audio, Archives and Trash. The Home storage card spans full width when alone and lays out up to two cards side by side when external storage or cloud/network storage (SMB, WebDAV, cloud drives; not SFTP/FTP) is saved; tapping a cloud card opens that connection. Images/Documents/Audio/Archives are virtual collections scanned across mounted volumes. List/grid toggle, sort by name, date modified, size or type with direction, and derived filter chips (`All`, `Unsorted`, `PDFs`, `Images`, …). Pull down to refresh Home, local folders, virtual collections, Trash and remote folders; external filesystem changes appear immediately after a pull or Refresh. Settings → Refresh controls chooses Pull only (default, Refresh buttons hidden), Button only (pull disabled), or Both.
+- **Metadata** — Properties bottom sheet with format, recursive size/count, full path, modified date, POSIX permissions and MD5 / SHA-1 / SHA-256 checksums. Settings → Dates & timestamps switches modified dates between exact date and time, relative ages such as "1 min ago", and date-only display across local lists, remote folders, archives, Trash and Properties. File rows/cards show size and date without format descriptions to avoid clipping; the format is shown in the viewer header and Properties.
 - **Creation & CRUD** — New folder, new file from blank/note/text/Kotlin/Python/JSON/HTML templates; copy, cut, move, rename, delete and compress are staged in the queue. Delete sends items to a local Trash (`.nodefs/trash` on primary storage, 30-day retention, restore / delete forever / empty). Multi-select uses long-press or checkboxes and a contextual action bar.
 - **Persistent queue** — Room-backed staged operations (`PENDING`, `RUNNING`, `CONFLICT`, `FAILED`, `DONE`, `SKIPPED`) for Copy, Cut, Move, Rename, Delete, Compress and Extract. Conflicts pause the item and offer Overwrite / Keep both / Skip; failed items can be retried or removed. The queue survives restarts; interrupted runs return to Staged and never auto-run.
 - **Archives** — ZIP, TAR, TAR.GZ and 7z via Apache Commons Compress + XZ. Create (Compress), browse contents, extract all through the queue, and preview individual entries. Extraction rejects path traversal.
@@ -80,14 +80,14 @@ The workflow reads these protected GitHub `release` environment secrets: `RELEAS
 
 - `./gradlew :app:compileDebugKotlin` — **passes**.
 - `./gradlew :app:assembleDebug` — **passes** (22 MB debug APK produced).
-- `./gradlew :app:testDebugUnitTest` — **passes**, 61 JVM tests in `app/src/test/java/com/dmonlab/nodefs/data/`:
+- `./gradlew :app:testDebugUnitTest` — **passes**, 62 JVM tests in `app/src/test/java/com/dmonlab/nodefs/data/`:
   - `FileClassifierTest` — extensions, kinds, MIME types, format labels, filters and derived filter chips.
   - `FileBrowserLogicTest` — natural ordering, folder-first sorting by name/date/size/type, filtering.
   - `FileOpsTest` — copy/move/delete, unique names, filename sanitisation, validation, size measurement.
   - `FileTemplatesAndTrashTest` — template lookup/name resolution, trash naming and move-to-trash.
   - `ArchiveManagerTest` — ZIP/TAR/TAR.GZ/7z round-trips, listings, single-entry extraction, conflicts, zip-slip rejection.
   - `OperationEngineTest` — copy/cut/move/rename/delete/compress/extract, conflict pause, overwrite/keep-both/skip policies.
-  - `RemoteModelsTest` — remote path normalisation, ports, connection draft validation, queue source encoding.
+  - `RemoteModelsTest` — remote path normalisation, ports, connection draft validation, queue source encoding and Home storage-card source classification (excluding SFTP/FTP/FTPS).
   - `NodeFsSecurityTest` — bundled BouncyCastle provider exposes X25519 key factory/generator/agreement and Ed25519 keys under "BC".
   - `FileFormatsTest` — exact date/time, date-only, relative ("1 min ago", "2 hrs ago", future spans) and timestamp style dispatch formatting.
 - Emulator flow checks (API 36, software GPU) — **passes** with sample files in `Download`, `Pictures`, `Documents`, `Music` and `NodeFSDemo`. Verified end-to-end: Home and storage summary; list/grid browsing with derived filter chips; Markdown viewer and editor save (confirmed on disk); PDF viewer; Properties sheet with MD5/SHA-1/SHA-256; archive browser entry preview; staged extract run; extract conflict resolved with Keep both (`Download (1)`); delete → Trash → Restore; images virtual collection, grid thumbnails and image viewer; new folder; new file from Markdown template → editor; compress staged/run (ZIP content verified); pin/unpin and Pinned tab; Network connections empty state; Settings → Dates & timestamps exact/relative/date-only modes (live list updates verified for exact and relative); pull-to-refresh in Download surfacing an externally created file (`PullTest.txt`); predictive back mid-gesture shared-axis slide from Settings to Home (`20261222-124744-predictive-back-settings-mid2.png`), plus back gesture from Viewer and nested Browse folders; APK "Open with → Package installer" reaches the system install prompt after the `REQUEST_INSTALL_PACKAGES` fix. Bottom-tray UI verified on API 36: full-height connection editor tray (scrollable form, pinned Test/Save actions), file actions tray, rename tray (prefilled text selected), compress tray, destructive confirmation tray, connection actions tray and remove-connection confirmation tray; other menus share the same `NodeFsTray` / `NodeFsActionTray` components. **Live SFTP verified** on API 36 against a temporary local OpenSSH 9.6 server with an Ed25519 host key and Curve25519 key exchange: connection Test reported items found, connection saved, directory listing/navigation worked, and a remote Markdown file downloaded for preview. Remote protocol work now runs off the main thread (Test/Save use `Dispatchers.IO`) so slow servers don't freeze the UI. Branding verified on API 36: launcher icon in the app drawer (`20261221-152228-launcher-app-drawer.png`), dynamic-colour on/dark with tinted monochrome brand marks (`20261221-152202-brand-dynamic-on-home.png`), dynamic-colour off/dark with original-colour marks (`20261221-152215-brand-dynamic-off-home.png`), static light/dark palettes (`20261221-152024-brand-home-static-light.png`, `20261221-151954-brand-home-static-dark.png`) and Settings About (`20261221-151946-brand-settings-about.png`). Screenshot evidence is in `/home/rgb/shots/node-fs/`. No crash trace was recorded.
@@ -98,6 +98,27 @@ The workflow reads these protected GitHub `release` environment secrets: `RELEAS
 
 1. Live-test the remaining remote backends against local FTP/FTPS/SMB/WebDAV servers and a SAF cloud provider on the emulator; fix any protocol/runtime issues found.
 2. Add instrumentation tests or a scripted emulator flow for the remaining UI paths (queue retry after an externally induced failure, Settings, on-device protocol tests).
+
+## M3E template check
+
+This app is built on mechanics from [`m3e-template`](https://github.com/dmonlab/m3e-template) (local: `~/projects/m3e-template`; see its `CHANGELOG.md`). **Baseline reviewed:** `95b25f6` (2026-12-22).
+
+When working on Node FS, do a quick check for template changes newer than the baseline:
+
+```bash
+git -C ~/projects/m3e-template log --oneline 95b25f6..HEAD
+```
+
+If any commits or changelog entries are new, summarize the targeted mechanics relevant to Node FS and notify the user to decide whether to integrate them. Do not integrate template changes silently or advance the baseline until the user decides; after integrating or consciously skipping them, update this section with the new baseline and status.
+
+| Template mechanic | Status |
+|---|---|
+| Shared-element predictive back (`95b25f6`) | Not integrated — no shared element in current navigation. |
+| Predictive-back page motion (`672aa05`, `82b60f0`, `47b0ffe`) | Integrated — explicit predictive pop transitions, shared-axis slides, opaque destination surfaces and `enableOnBackInvokedCallback`. |
+| Predictive-back test harness (`672aa05`) | Not applicable — template-only placeholder routes. |
+| Signing-secret ignore rules (`4021760`) | Integrated — `.gitignore` excludes signing properties and keystores. |
+| Debug identity, APK handoff and per-app release signing (`162a758`) | Integrated — `.debug` suffix/label, own `node-fs.properties`, shared APK copy finalizers. |
+| Minimal M3E scaffold (`94c54e2`) | Integrated — `MaterialExpressiveTheme`, `MotionScheme.expressive()`, dynamic colours and expressive fallback. |
 
 ## License
 

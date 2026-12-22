@@ -47,18 +47,27 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dmonlab.nodefs.R
-import com.dmonlab.nodefs.data.FileClassifier
 import com.dmonlab.nodefs.data.FileFormats
+import com.dmonlab.nodefs.data.db.RemoteConnectionEntity
 import com.dmonlab.nodefs.data.model.Bookmark
 import com.dmonlab.nodefs.data.model.FileKind
 import com.dmonlab.nodefs.data.model.QuickCategory
+import com.dmonlab.nodefs.data.model.RefreshControls
 import com.dmonlab.nodefs.data.model.StorageRoot
+import com.dmonlab.nodefs.data.remote.RemoteType
+import com.dmonlab.nodefs.data.remote.remoteType
 import com.dmonlab.nodefs.ui.components.NodeFsBrandMark
 import com.dmonlab.nodefs.ui.components.NodeFsIconTile
 import com.dmonlab.nodefs.ui.components.SectionHeader
 import com.dmonlab.nodefs.ui.components.StatusPill
 import com.dmonlab.nodefs.ui.components.categoryIconRes
 import com.dmonlab.nodefs.ui.components.kindTint
+import com.dmonlab.nodefs.ui.components.remoteTypeIconRes
+
+private sealed interface HomeStorageCard {
+    data class Local(val root: StorageRoot) : HomeStorageCard
+    data class Remote(val connection: RemoteConnectionEntity) : HomeStorageCard
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -72,10 +81,16 @@ fun HomeContent(
     onRequestAccess: () -> Unit,
     onOpenPinned: () -> Unit,
     onOpenBookmark: (Bookmark) -> Unit,
+    onOpenRemote: (RemoteConnectionEntity) -> Unit,
     onDismissHero: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
+    val showRefreshButton = state.refreshControls != RefreshControls.PULL_ONLY
+    val storageCards = buildList {
+        state.roots.sortedByDescending { it.isPrimary }.forEach { add(HomeStorageCard.Local(it)) }
+        state.storageConnections.forEach { add(HomeStorageCard.Remote(it)) }
+    }
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
@@ -102,6 +117,7 @@ fun HomeContent(
         PullToRefreshBox(
             isRefreshing = isRefreshing,
             onRefresh = onRefresh,
+            enabled = state.refreshControls != RefreshControls.BUTTON_ONLY,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
@@ -124,12 +140,12 @@ fun HomeContent(
                 item(key = "storage-header") {
                     SectionHeader(
                         title = "Storage",
-                        actionLabel = "Refresh",
-                        onAction = onRefresh,
+                        actionLabel = if (showRefreshButton) "Refresh" else null,
+                        onAction = if (showRefreshButton) onRefresh else null,
                         modifier = Modifier.padding(top = 8.dp),
                     )
                 }
-                if (state.roots.isEmpty()) {
+                if (storageCards.isEmpty()) {
                     item(key = "storage-empty") {
                         TonalInfoCard(
                             title = "No storage volumes found",
@@ -137,10 +153,28 @@ fun HomeContent(
                         )
                     }
                 } else {
-                    item(key = "storage-row") {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(state.roots, key = { it.path }) { root ->
-                                StorageCard(root = root, onClick = { onOpenRoot(root) })
+                    item(key = "storage-grid") {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            storageCards.chunked(2).forEach { rowCards ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    rowCards.forEach { card ->
+                                        when (card) {
+                                            is HomeStorageCard.Local -> StorageCard(
+                                                root = card.root,
+                                                onClick = { onOpenRoot(card.root) },
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            is HomeStorageCard.Remote -> RemoteStorageCard(
+                                                connection = card.connection,
+                                                onClick = { onOpenRemote(card.connection) },
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -291,15 +325,13 @@ private fun TonalInfoCard(title: String, body: String) {
 }
 
 @Composable
-private fun StorageCard(root: StorageRoot, onClick: () -> Unit) {
+private fun StorageCard(root: StorageRoot, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(26.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         tonalElevation = 1.dp,
-        modifier = Modifier
-            .width(264.dp)
-            .heightIn(min = 148.dp),
+        modifier = modifier.heightIn(min = 148.dp),
     ) {
         Column(modifier = Modifier.padding(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -341,6 +373,66 @@ private fun StorageCard(root: StorageRoot, onClick: () -> Unit) {
                 text = if (root.totalBytes > 0L) "${FileFormats.formatSize(root.freeBytes)} free of ${FileFormats.formatSize(root.totalBytes)}" else "Storage volume",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun RemoteStorageCard(connection: RemoteConnectionEntity, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val type = connection.remoteType()
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(26.dp),
+        color = scheme.surfaceContainerLow,
+        tonalElevation = 1.dp,
+        modifier = modifier.heightIn(min = 148.dp),
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                NodeFsIconTile(
+                    icon = remoteTypeIconRes(type),
+                    tint = scheme.primary,
+                    size = 44.dp,
+                    iconSize = 24.dp,
+                    shape = RoundedCornerShape(14.dp),
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = connection.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = type.label,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = when {
+                    type == RemoteType.CLOUD -> "Cloud folder"
+                    connection.host.isNotBlank() -> connection.host
+                    else -> "Remote storage"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "Tap to browse",
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.primary,
+                maxLines = 1,
             )
         }
     }
@@ -465,7 +557,7 @@ private fun PinnedPreviewCard(bookmark: Bookmark, onClick: () -> Unit) {
                     text = when {
                         bookmark.remoteId != null -> "Remote"
                         bookmark.isDirectory -> "Folder"
-                        else -> FileClassifier.formatLabel(bookmark.name, bookmark.kind)
+                        else -> "File"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

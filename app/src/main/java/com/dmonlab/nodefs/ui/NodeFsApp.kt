@@ -322,6 +322,7 @@ fun NodeFsApp(container: AppContainer) {
                         onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
                         onOpenPinned = { navigateRoot(ROUTE_PINS) },
                         onOpenBookmark = ::openBookmark,
+                        onOpenRemote = { connection -> navController.navigate(remoteRoute(connection.id)) },
                     )
                 }
 
