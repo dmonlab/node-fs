@@ -32,6 +32,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -66,6 +67,7 @@ fun HomeContent(
     onOpenRoot: (StorageRoot) -> Unit,
     onOpenCategory: (QuickCategory) -> Unit,
     onOpenSettings: () -> Unit,
+    isRefreshing: Boolean,
     onRefresh: () -> Unit,
     onRequestAccess: () -> Unit,
     onOpenPinned: () -> Unit,
@@ -97,77 +99,83 @@ fun HomeContent(
             )
         },
     ) { padding ->
-        LazyColumn(
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = onRefresh,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (!state.heroDismissed) {
-                item(key = "hero") {
-                    HeroCard(accessGranted = state.accessGranted, onDismiss = onDismissHero)
-                }
-            }
-            if (!state.accessGranted) {
-                item(key = "access") {
-                    AccessBanner(onRequestAccess = onRequestAccess)
-                }
-            }
-            item(key = "storage-header") {
-                SectionHeader(
-                    title = "Storage",
-                    actionLabel = "Refresh",
-                    onAction = onRefresh,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-            }
-            if (state.roots.isEmpty()) {
-                item(key = "storage-empty") {
-                    TonalInfoCard(
-                        title = "No storage volumes found",
-                        body = "Mount internal storage or an SD card, then refresh. If access is limited, grant All files access above.",
-                    )
-                }
-            } else {
-                item(key = "storage-row") {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(state.roots, key = { it.path }) { root ->
-                            StorageCard(root = root, onClick = { onOpenRoot(root) })
-                        }
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (!state.heroDismissed) {
+                    item(key = "hero") {
+                        HeroCard(accessGranted = state.accessGranted, onDismiss = onDismissHero)
                     }
                 }
-            }
-            item(key = "quick-header") {
-                SectionHeader(title = "Quick access", modifier = Modifier.padding(top = 10.dp))
-            }
-            item(key = "quick-grid") {
-                QuickAccessGrid(state = state, onOpenCategory = onOpenCategory)
-            }
-            if (state.bookmarks.isNotEmpty()) {
-                item(key = "pins-header") {
+                if (!state.accessGranted) {
+                    item(key = "access") {
+                        AccessBanner(onRequestAccess = onRequestAccess)
+                    }
+                }
+                item(key = "storage-header") {
                     SectionHeader(
-                        title = "Pinned",
-                        actionLabel = "See all",
-                        onAction = onOpenPinned,
-                        modifier = Modifier.padding(top = 10.dp),
+                        title = "Storage",
+                        actionLabel = "Refresh",
+                        onAction = onRefresh,
+                        modifier = Modifier.padding(top = 8.dp),
                     )
                 }
-                item(key = "pins-row") {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(state.bookmarks.take(8), key = { it.id }) { bookmark ->
-                            PinnedPreviewCard(bookmark = bookmark, onClick = { onOpenBookmark(bookmark) })
+                if (state.roots.isEmpty()) {
+                    item(key = "storage-empty") {
+                        TonalInfoCard(
+                            title = "No storage volumes found",
+                            body = "Mount internal storage or an SD card, then refresh. If access is limited, grant All files access above.",
+                        )
+                    }
+                } else {
+                    item(key = "storage-row") {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(state.roots, key = { it.path }) { root ->
+                                StorageCard(root = root, onClick = { onOpenRoot(root) })
+                            }
                         }
                     }
                 }
-            }
-            item(key = "footer") {
-                Text(
-                    text = "Folders and files stay on this device. Remote passwords are encrypted with the Android Keystore.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 14.dp, start = 4.dp, end = 4.dp),
-                )
+                item(key = "quick-header") {
+                    SectionHeader(title = "Quick access", modifier = Modifier.padding(top = 10.dp))
+                }
+                item(key = "quick-grid") {
+                    QuickAccessGrid(state = state, onOpenCategory = onOpenCategory)
+                }
+                if (state.bookmarks.isNotEmpty()) {
+                    item(key = "pins-header") {
+                        SectionHeader(
+                            title = "Pinned",
+                            actionLabel = "See all",
+                            onAction = onOpenPinned,
+                            modifier = Modifier.padding(top = 10.dp),
+                        )
+                    }
+                    item(key = "pins-row") {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            items(state.bookmarks.take(8), key = { it.id }) { bookmark ->
+                                PinnedPreviewCard(bookmark = bookmark, onClick = { onOpenBookmark(bookmark) })
+                            }
+                        }
+                    }
+                }
+                item(key = "footer") {
+                    Text(
+                        text = "Folders and files stay on this device. Remote passwords are encrypted with the Android Keystore.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 14.dp, start = 4.dp, end = 4.dp),
+                    )
+                }
             }
         }
     }

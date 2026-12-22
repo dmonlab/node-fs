@@ -2,6 +2,8 @@ package com.dmonlab.nodefs.ui.network
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -26,6 +28,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -75,7 +78,8 @@ fun RemoteBrowserScreen(
     val goBack: () -> Unit = {
         if (state.canGoUp) viewModel.navigateUp() else onBack()
     }
-    BackHandler(onBack = goBack)
+    // Let NavHost handle back (with its predictive transition) at the connection root.
+    BackHandler(enabled = state.canGoUp) { viewModel.navigateUp() }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -144,50 +148,68 @@ fun RemoteBrowserScreen(
                         .clip(RoundedCornerShape(2.dp)),
                 )
             }
-            Box(
+            PullToRefreshBox(
+                isRefreshing = state.refreshing,
+                onRefresh = viewModel::refresh,
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
             ) {
-                when {
-                    state.loading && state.entries.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
-                    }
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    when {
+                        state.loading && state.entries.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator()
+                        }
 
-                    state.error != null -> EmptyState(
-                        icon = R.drawable.ic_cloud,
-                        title = "Couldn't load this folder",
-                        message = state.error.orEmpty(),
-                        actionLabel = "Try again",
-                        onAction = viewModel::refresh,
-                        modifier = Modifier.align(Alignment.Center),
-                    )
-
-                    state.entries.isEmpty() -> EmptyState(
-                        icon = R.drawable.ic_folder,
-                        title = "This remote folder is empty",
-                        message = "No files or folders were returned here. Use Refresh to check again.",
-                        modifier = Modifier.align(Alignment.Center),
-                    )
-
-                    else -> LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 28.dp),
-                    ) {
-                        items(state.entries, key = { it.key }) { entry ->
-                            RemoteRow(
-                                entry = entry,
-                                pinned = entry.key in state.pinnedKeys,
-                                busy = state.busyPath != null,
-                                timestampFormat = state.timestampFormat,
-                                onClick = {
-                                    if (state.busyPath == null) {
-                                        if (entry.isDirectory) viewModel.openFolder(entry) else viewModel.preview(entry)
-                                    }
-                                },
-                                onSave = { viewModel.saveToDownloads(entry) },
-                                onPin = { viewModel.togglePin(entry) },
+                        state.error != null -> Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState()),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            EmptyState(
+                                icon = R.drawable.ic_cloud,
+                                title = "Couldn't load this folder",
+                                message = state.error.orEmpty(),
+                                actionLabel = "Try again",
+                                onAction = viewModel::refresh,
                             )
+                        }
+
+                        state.entries.isEmpty() -> Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState()),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            EmptyState(
+                                icon = R.drawable.ic_folder,
+                                title = "This remote folder is empty",
+                                message = "No files or folders were returned here. Pull down or use Refresh to check again.",
+                            )
+                        }
+
+                        else -> LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 28.dp),
+                        ) {
+                            items(state.entries, key = { it.key }) { entry ->
+                                RemoteRow(
+                                    entry = entry,
+                                    pinned = entry.key in state.pinnedKeys,
+                                    busy = state.busyPath != null,
+                                    timestampFormat = state.timestampFormat,
+                                    onClick = {
+                                        if (state.busyPath == null) {
+                                            if (entry.isDirectory) viewModel.openFolder(entry) else viewModel.preview(entry)
+                                        }
+                                    },
+                                    onSave = { viewModel.saveToDownloads(entry) },
+                                    onPin = { viewModel.togglePin(entry) },
+                                )
+                            }
                         }
                     }
                 }

@@ -43,6 +43,7 @@ data class RemoteUiState(
     val pinnedKeys: Set<String> = emptySet(),
     val busyPath: String? = null,
     val busyLabel: String? = null,
+    val refreshing: Boolean = false,
     val timestampFormat: TimestampFormat = TimestampFormat.DATE_ONLY,
 ) {
     val currentPath: String get() = crumbs.lastOrNull()?.path.orEmpty()
@@ -113,6 +114,8 @@ class RemoteBrowserViewModel(
     }
 
     fun refresh() {
+        if (connection == null) return
+        _state.update { it.copy(refreshing = true) }
         loadCurrent()
     }
 
@@ -122,6 +125,7 @@ class RemoteBrowserViewModel(
             current.copy(
                 crumbs = current.crumbs + RemoteCrumb(entry.name, entry.path),
                 entries = emptyList(),
+                refreshing = false,
                 error = null,
             )
         }
@@ -135,6 +139,7 @@ class RemoteBrowserViewModel(
             it.copy(
                 crumbs = it.crumbs.dropLast(1),
                 entries = emptyList(),
+                refreshing = false,
                 error = null,
             )
         }
@@ -155,7 +160,7 @@ class RemoteBrowserViewModel(
             result.onSuccess { items ->
                 if (_state.value.currentPath != path) return@onSuccess
                 val entries = sortEntries(items.map { it.toEntry(loaded.id) }, SortOrder())
-                _state.update { it.copy(entries = entries, loading = false, error = null) }
+                _state.update { it.copy(entries = entries, loading = false, refreshing = false, error = null) }
                 if (autoOpenPending && initialOpenFile.isNotBlank()) {
                     autoOpenPending = false
                     entries.firstOrNull { it.path == initialOpenFile && !it.isDirectory }?.let { preview(it) }
@@ -167,6 +172,7 @@ class RemoteBrowserViewModel(
                         it.copy(
                             entries = emptyList(),
                             loading = false,
+                            refreshing = false,
                             error = friendlyRemoteError(error),
                         )
                     }

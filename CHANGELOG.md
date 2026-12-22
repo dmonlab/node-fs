@@ -5,6 +5,8 @@ All notable changes to Node FS are documented here. The `## <version>` section m
 
 ## Unreleased
 
+- Added pull-to-refresh on Home, local folders/virtual collections, Trash and remote folders. Listings do not auto-refresh on external changes, so pulling down (or Refresh) reloads them.
+- Adopted the m3e-template predictive-back fix: enabled `OnBackInvokedCallback`, added shared-axis slide transitions with explicit predictive pop enter/exit transitions, and let `NavHost` handle back on clean Viewer/Archive/Editor screens and remote roots.
 - Added Settings → Dates & timestamps with Exact time, Relative ("1 min ago") and Date only styles, applied to local file lists, remote folders, archive entries, Trash and Properties.
 - Declared `REQUEST_INSTALL_PACKAGES` so APK "Open with → Package installer" launches the system installer instead of closing silently; Android asks once to allow installing unknown apps from Node FS.
 - Android 12+ splash uses a black background for consistency with stock Google apps.

@@ -55,6 +55,7 @@ data class BrowseUiState(
     val categorySummary: CategorySummary = CategorySummary(),
     val downloadsCount: Int? = null,
     val loading: Boolean = false,
+    val refreshing: Boolean = false,
     val error: String? = null,
     val selectedPaths: Set<String> = emptySet(),
     val viewMode: ViewMode = ViewMode.LIST,
@@ -159,6 +160,7 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
 
     fun refresh() {
         refreshAccess()
+        _state.update { it.copy(refreshing = true) }
         val place = _state.value.currentPlace
         if (place is BrowsePlace.Home) loadCategorySummary(force = true) else launchLoad(place, resetFilter = false, forceCategory = true)
     }
@@ -174,6 +176,7 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
                 selectedFilter = FileFilter.ALL,
                 selectedPaths = emptySet(),
                 loading = false,
+                refreshing = false,
                 error = null,
                 accessGranted = container.hasFullAccess(),
                 roots = local.storageRoots(),
@@ -191,6 +194,7 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
                 visibleEntries = emptyList(),
                 selectedFilter = FileFilter.ALL,
                 selectedPaths = emptySet(),
+                refreshing = false,
                 error = null,
                 accessGranted = container.hasFullAccess(),
             )
@@ -210,6 +214,7 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
                 visibleEntries = emptyList(),
                 selectedFilter = FileFilter.ALL,
                 selectedPaths = emptySet(),
+                refreshing = false,
                 error = null,
                 accessGranted = container.hasFullAccess(),
                 roots = local.storageRoots(),
@@ -230,6 +235,7 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
                 visibleEntries = emptyList(),
                 selectedFilter = FileFilter.ALL,
                 selectedPaths = emptySet(),
+                refreshing = false,
                 error = null,
                 accessGranted = container.hasFullAccess(),
             )
@@ -252,6 +258,7 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
                 visibleEntries = emptyList(),
                 selectedFilter = FileFilter.ALL,
                 selectedPaths = emptySet(),
+                refreshing = false,
                 error = null,
             )
         }
@@ -277,7 +284,7 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
     private fun launchLoad(place: BrowsePlace, resetFilter: Boolean, forceCategory: Boolean) {
         loadJob?.cancel()
         if (place is BrowsePlace.Home) {
-            _state.update { it.copy(loading = false, error = null) }
+            _state.update { it.copy(loading = false, refreshing = false, error = null) }
             return
         }
         loadJob = viewModelScope.launch {
@@ -303,6 +310,7 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
                         it.copy(
                             entries = loaded,
                             loading = false,
+                            refreshing = false,
                             error = null,
                             selectedPaths = emptySet(),
                             selectedFilter = if (resetFilter) FileFilter.ALL else it.selectedFilter,
@@ -322,6 +330,7 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
                             visibleEntries = emptyList(),
                             availableFilters = listOf(FileFilter.ALL, FileFilter.UNSORTED),
                             loading = false,
+                            refreshing = false,
                             error = friendlyError(error),
                         )
                     }
@@ -336,7 +345,7 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             val summary = runCatching { withContext(Dispatchers.IO) { local.categorySummary(force) } }.getOrNull()
             val downloadsCount = runCatching { withContext(Dispatchers.IO) { local.listDirectory(local.downloadsDirectory()).size } }.getOrNull() ?: 0
-            _state.update { it.copy(categorySummary = summary ?: it.categorySummary, downloadsCount = downloadsCount) }
+            _state.update { it.copy(categorySummary = summary ?: it.categorySummary, downloadsCount = downloadsCount, refreshing = false) }
         }
     }
 

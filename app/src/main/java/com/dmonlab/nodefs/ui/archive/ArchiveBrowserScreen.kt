@@ -1,6 +1,5 @@
 package com.dmonlab.nodefs.ui.archive
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -73,8 +72,6 @@ fun ArchiveBrowserScreen(
             }
         }
     }
-
-    BackHandler(onBack = onBack)
 
     val archiveFormat = remember(state.displayName) { ArchiveFormat.detect(state.displayName) }
     val pickerStart = remember {

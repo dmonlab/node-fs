@@ -68,7 +68,8 @@ fun EditorScreen(
     val attemptBack: () -> Unit = {
         if (state.dirty) confirmDiscard = true else onBack()
     }
-    BackHandler(onBack = attemptBack)
+    // Only intercept back when there are unsaved changes; clean back uses NavHost's predictive transition.
+    BackHandler(enabled = state.dirty) { confirmDiscard = true }
 
     val syntaxColors = rememberSyntaxColors()
     val transformation = remember(state.fileName, syntaxColors) {

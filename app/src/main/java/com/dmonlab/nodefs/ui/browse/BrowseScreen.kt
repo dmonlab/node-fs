@@ -33,6 +33,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -51,6 +52,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -213,6 +215,7 @@ fun BrowseScreen(
                 onOpenRoot = { root -> viewModel.openDirectory(root.path) },
                 onOpenCategory = viewModel::openCategory,
                 onOpenSettings = onOpenSettings,
+                isRefreshing = state.refreshing,
                 onRefresh = viewModel::refresh,
                 onRequestAccess = requestAccess,
                 onOpenPinned = onOpenPinned,
@@ -224,6 +227,8 @@ fun BrowseScreen(
                 if (place.category == QuickCategory.TRASH) {
                     TrashContent(
                         state = state,
+                        isRefreshing = state.refreshing,
+                        onRefresh = viewModel::refresh,
                         onBack = viewModel::navigateUp,
                         onRestore = viewModel::restoreTrash,
                         onDeleteForever = { pendingTrashDelete = it },
@@ -502,54 +507,79 @@ private fun BrowserContent(
                         .clip(CircleShape),
                 )
             }
-            Box(
+            PullToRefreshBox(
+                isRefreshing = state.refreshing,
+                onRefresh = viewModel::refresh,
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
             ) {
-                when {
-                    state.loading && state.entries.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    when {
+                        state.loading && state.entries.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator()
+                        }
+
+                        state.error != null && state.entries.isEmpty() -> Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState()),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            EmptyState(
+                                icon = R.drawable.ic_lock,
+                                title = "Can't open this",
+                                message = state.error.orEmpty(),
+                                actionLabel = "Try again",
+                                onAction = viewModel::refresh,
+                            )
+                        }
+
+                        state.entries.isEmpty() -> Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState()),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            EmptyState(
+                                icon = emptyIconFor(state.currentPlace),
+                                title = emptyTitleFor(state.currentPlace),
+                                message = emptyMessageFor(state.currentPlace),
+                                modifier = Modifier.align(Alignment.Center),
+                            )
+                        }
+
+                        state.visibleEntries.isEmpty() -> Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState()),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            EmptyState(
+                                icon = R.drawable.ic_sort,
+                                title = "No ${state.selectedFilter.label.lowercase()} here",
+                                message = "Nothing in ${state.currentTitle} matches this filter.",
+                                actionLabel = "Show all",
+                                onAction = { viewModel.setFilter(FileFilter.ALL) },
+                            )
+                        }
+
+                        state.viewMode == ViewMode.GRID -> FileGridView(
+                            state = state,
+                            viewModel = viewModel,
+                            handlers = handlers,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+
+                        else -> FileListView(
+                            state = state,
+                            viewModel = viewModel,
+                            handlers = handlers,
+                            modifier = Modifier.fillMaxSize(),
+                        )
                     }
-
-                    state.error != null && state.entries.isEmpty() -> EmptyState(
-                        icon = R.drawable.ic_lock,
-                        title = "Can't open this",
-                        message = state.error.orEmpty(),
-                        actionLabel = "Try again",
-                        onAction = viewModel::refresh,
-                        modifier = Modifier.align(Alignment.Center),
-                    )
-
-                    state.entries.isEmpty() -> EmptyState(
-                        icon = emptyIconFor(state.currentPlace),
-                        title = emptyTitleFor(state.currentPlace),
-                        message = emptyMessageFor(state.currentPlace),
-                        modifier = Modifier.align(Alignment.Center),
-                    )
-
-                    state.visibleEntries.isEmpty() -> EmptyState(
-                        icon = R.drawable.ic_sort,
-                        title = "No ${state.selectedFilter.label.lowercase()} here",
-                        message = "Nothing in ${state.currentTitle} matches this filter.",
-                        actionLabel = "Show all",
-                        onAction = { viewModel.setFilter(FileFilter.ALL) },
-                        modifier = Modifier.align(Alignment.Center),
-                    )
-
-                    state.viewMode == ViewMode.GRID -> FileGridView(
-                        state = state,
-                        viewModel = viewModel,
-                        handlers = handlers,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-
-                    else -> FileListView(
-                        state = state,
-                        viewModel = viewModel,
-                        handlers = handlers,
-                        modifier = Modifier.fillMaxSize(),
-                    )
                 }
             }
             if (state.isSelectionMode) {
@@ -1241,6 +1271,8 @@ private fun SelectionAction(@DrawableRes icon: Int, label: String, onClick: () -
 @Composable
 private fun TrashContent(
     state: BrowseUiState,
+    isRefreshing: Boolean,
+    onRefresh: () -> Unit,
     onBack: () -> Unit,
     onRestore: (TrashItem) -> Unit,
     onDeleteForever: (TrashItem) -> Unit,
@@ -1272,20 +1304,30 @@ private fun TrashContent(
             )
         },
     ) { padding ->
-        Column(
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = onRefresh,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(top = padding.calculateTopPadding()),
         ) {
             if (state.trashItems.isEmpty()) {
-                EmptyState(
-                    icon = R.drawable.ic_delete,
-                    title = "Trash is empty",
-                    message = "Deleted files and folders appear here and can be restored for 30 days. Use Delete on any item, then run the queue to move it here.",
-                    modifier = Modifier.fillMaxWidth().padding(top = 40.dp),
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState()),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    EmptyState(
+                        icon = R.drawable.ic_delete,
+                        title = "Trash is empty",
+                        message = "Deleted files and folders appear here and can be restored for 30 days. Use Delete on any item, then run the queue to move it here.",
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             } else {
                 LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {

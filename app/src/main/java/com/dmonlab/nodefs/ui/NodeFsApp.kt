@@ -1,6 +1,11 @@
 package com.dmonlab.nodefs.ui
 
 import android.net.Uri
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,7 +27,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -78,6 +86,17 @@ private const val ROUTE_ARCHIVE = "archive?path={path}&title={title}"
 
 private val rootRoutes = setOf(ROUTE_BROWSE, ROUTE_QUEUE, ROUTE_NETWORK, ROUTE_PINS)
 
+/**
+ * Opaque, edge-to-edge shared-axis slides for page navigation.
+ *
+ * `predictivePopEnterTransition` / `predictivePopExitTransition` are set explicitly (matching
+ * m3e-template) so the predictive back gesture seeks the same motion as a committed pop instead
+ * of falling back to Navigation Compose's default predictive scale/fade. A no-bounce spring
+ * keeps full-width slides from overshooting and exposing a gap.
+ */
+private val PageSlideSpec: FiniteAnimationSpec<IntOffset> =
+    spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 380f)
+
 private fun viewerRoute(path: String, title: String, readOnly: Boolean): String =
     "viewer?path=${Uri.encode(path)}&title=${Uri.encode(title)}&readOnly=$readOnly"
 
@@ -97,6 +116,8 @@ fun NodeFsApp(container: AppContainer) {
         val navController = rememberNavController()
         val snackbarHostState = remember { SnackbarHostState() }
         val scope = rememberCoroutineScope()
+        val layoutDirection = LocalLayoutDirection.current
+        val slideDirection = if (layoutDirection == LayoutDirection.Ltr) 1f else -1f
 
         val browseViewModel: BrowseViewModel = viewModel(factory = viewModelFactory { initializer { BrowseViewModel(container) } })
         val queueViewModel: QueueViewModel = viewModel(factory = viewModelFactory { initializer { QueueViewModel(container) } })
@@ -254,6 +275,42 @@ fun NodeFsApp(container: AppContainer) {
                     .padding(innerPadding)
                     .consumeWindowInsets(innerPadding)
                     .then(if (isDetailRoute) Modifier.navigationBarsPadding() else Modifier),
+                enterTransition = {
+                    slideInHorizontally(
+                        animationSpec = PageSlideSpec,
+                        initialOffsetX = { fullWidth -> (fullWidth * slideDirection).toInt() },
+                    )
+                },
+                exitTransition = {
+                    slideOutHorizontally(
+                        animationSpec = PageSlideSpec,
+                        targetOffsetX = { fullWidth -> (-fullWidth * slideDirection / 4f).toInt() },
+                    )
+                },
+                popEnterTransition = {
+                    slideInHorizontally(
+                        animationSpec = PageSlideSpec,
+                        initialOffsetX = { fullWidth -> (-fullWidth * slideDirection / 4f).toInt() },
+                    )
+                },
+                popExitTransition = {
+                    slideOutHorizontally(
+                        animationSpec = PageSlideSpec,
+                        targetOffsetX = { fullWidth -> (fullWidth * slideDirection).toInt() },
+                    )
+                },
+                predictivePopEnterTransition = {
+                    slideInHorizontally(
+                        animationSpec = PageSlideSpec,
+                        initialOffsetX = { fullWidth -> (-fullWidth * slideDirection / 4f).toInt() },
+                    )
+                },
+                predictivePopExitTransition = {
+                    slideOutHorizontally(
+                        animationSpec = PageSlideSpec,
+                        targetOffsetX = { fullWidth -> (fullWidth * slideDirection).toInt() },
+                    )
+                },
             ) {
                 composable(ROUTE_BROWSE) {
                     BrowseScreen(

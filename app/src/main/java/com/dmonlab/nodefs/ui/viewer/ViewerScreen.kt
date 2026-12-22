@@ -12,7 +12,6 @@ import android.os.ParcelFileDescriptor
 import android.view.ViewGroup
 import android.widget.MediaController
 import android.widget.VideoView
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -117,8 +116,6 @@ fun ViewerScreen(
     val kind = remember(displayName) { FileClassifier.kindFor(displayName, isDirectory = false) }
     val mime = remember(displayName) { FileClassifier.mimeTypeFor(displayName) }
     val exists = remember(path) { file.exists() && file.isFile }
-
-    BackHandler(onBack = onBack)
 
     val openWith = {
         openWithExternal(context, file, mime) { container.messages.show(it) }
