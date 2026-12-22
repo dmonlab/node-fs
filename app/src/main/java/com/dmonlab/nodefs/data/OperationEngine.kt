@@ -5,6 +5,9 @@ import com.dmonlab.nodefs.data.model.OperationType
 import com.dmonlab.nodefs.data.model.PendingOperation
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.attribute.BasicFileAttributes
 
 sealed interface EngineOutcome {
     data class Success(
@@ -71,6 +74,15 @@ class OperationEngine(
         if (source.isDirectory && FileOps.isStrictlyInside(candidate, source)) {
             throw IOException("Can't ${if (move) "move" else "copy"} a folder into itself.")
         }
+        val sourceParent = source.absoluteFile.parentFile
+        if (candidate.isDirectory && sourceParent != null && FileOps.isInside(sourceParent, candidate)) {
+            val action = when (operation.type) {
+                OperationType.COPY -> "copy"
+                OperationType.CUT -> "cut"
+                else -> "move"
+            }
+            throw IOException("Can't $action ${source.name} because destination ${candidate.name} contains the source.")
+        }
 
         val target = resolveTarget(candidate, policy, "${candidate.name} already exists in ${destinationDir.name.ifEmpty { destinationDir.absolutePath }}.")
             ?: return EngineOutcome.Skipped("Skipped ${source.name}")
@@ -87,7 +99,8 @@ class OperationEngine(
         val parent = source.parentFile ?: throw IOException("Can't rename this location.")
         val candidate = File(parent, newName)
         // A case-only rename on a case-insensitive volume resolves to the same entry; don't delete it.
-        val caseOnlyRename = source.absolutePath.equals(candidate.absolutePath, ignoreCase = true) && source.name != newName
+        val caseOnlyRename = source.name.equals(newName, ignoreCase = true) &&
+            isSameDirectoryEntry(parent, source, candidate)
         val target = if (caseOnlyRename) candidate else resolveTarget(candidate, policy, "An item named ${candidate.name} already exists here.")
             ?: return EngineOutcome.Skipped("Skipped ${source.name}")
         FileOps.movePath(source, target)
@@ -179,6 +192,31 @@ class OperationEngine(
             }
             ConflictPolicy.SKIP -> null
         }
+    }
+
+    private fun isSameDirectoryEntry(parent: File, source: File, candidate: File): Boolean {
+        val sourceAttrs = try {
+            Files.readAttributes(source.toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+        } catch (_: IOException) {
+            return false
+        }
+        val candidateAttrs = try {
+            Files.readAttributes(candidate.toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+        } catch (_: IOException) {
+            return false
+        }
+        if (sourceAttrs.isSymbolicLink != candidateAttrs.isSymbolicLink ||
+            sourceAttrs.isDirectory != candidateAttrs.isDirectory ||
+            sourceAttrs.isRegularFile != candidateAttrs.isRegularFile
+        ) {
+            return false
+        }
+        val sourceKey = sourceAttrs.fileKey()
+        val candidateKey = candidateAttrs.fileKey()
+        if (sourceKey != null && candidateKey != null && sourceKey != candidateKey) return false
+        // Hard links share a fileKey, so reject when the parent lists both exact entry names.
+        val entries = parent.list() ?: return false
+        return !(entries.contains(source.name) && entries.contains(candidate.name))
     }
 
     private fun singleSource(operation: PendingOperation): String =

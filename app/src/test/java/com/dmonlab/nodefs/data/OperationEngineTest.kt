@@ -8,11 +8,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
 
 class OperationEngineTest {
     @get:Rule
@@ -249,6 +251,261 @@ class OperationEngineTest {
     }
 
     @Test
+    fun transferRejectsDestinationContainingSourceForCopyMoveAndCut() {
+        val root = temp.newFolder("contains-root")
+        val outer = File(root, "b").apply { mkdirs() }
+        val sibling = File(outer, "sibling.txt").apply { writeText("stay") }
+        val innerDir = File(outer, "b").apply { mkdirs() }
+        val nestedFile = File(innerDir, "nested.txt").apply { writeText("keep") }
+        val deepDir = File(outer, "deep").apply { mkdirs() }
+        val deepFile = File(deepDir, "b").apply { writeText("deep-keep") }
+
+        val policies = listOf(null, ConflictPolicy.OVERWRITE, ConflictPolicy.KEEP_BOTH, ConflictPolicy.SKIP)
+        for (type in listOf(OperationType.COPY, OperationType.MOVE, OperationType.CUT)) {
+            for (policy in policies) {
+                try {
+                    engine.execute(op(type, innerDir.path, destination = root.path), policy)
+                    fail("$type of ${innerDir.path} into ${root.path} with policy=$policy should fail")
+                } catch (e: IOException) {
+                    assertTrue(e.message.orEmpty().contains("contains", ignoreCase = true))
+                }
+                assertTrue(innerDir.isDirectory)
+                assertEquals("keep", nestedFile.readText())
+                assertEquals("stay", sibling.readText())
+            }
+
+            try {
+                engine.execute(op(type, deepFile.path, destination = root.path), ConflictPolicy.OVERWRITE)
+                fail("$type of nested file ${deepFile.path} into ${root.path} should fail")
+            } catch (e: IOException) {
+                assertTrue(e.message.orEmpty().contains("contains", ignoreCase = true))
+            }
+            assertEquals("deep-keep", deepFile.readText())
+        }
+    }
+
+    @Test
+    fun transferPreservesConflictBehaviorWhenSourceIsOutsideCandidate() {
+        val root = temp.newFolder("outside-root")
+        val existing = File(root, "b").apply { mkdirs() }
+        File(existing, "old.txt").writeText("old")
+
+        // Prefix-similar sibling folder "b2" must not be confused with "b".
+        val siblingDir = File(root, "b2/b").apply { mkdirs() }
+        File(siblingDir, "new.txt").writeText("new")
+
+        val conflict = engine.execute(op(OperationType.COPY, siblingDir.path, destination = root.path))
+        assertTrue(conflict is EngineOutcome.Conflict)
+        assertEquals("old", File(existing, "old.txt").readText())
+
+        val skipped = engine.execute(op(OperationType.COPY, siblingDir.path, destination = root.path), ConflictPolicy.SKIP)
+        assertTrue(skipped is EngineOutcome.Skipped)
+        assertEquals("old", File(existing, "old.txt").readText())
+
+        val kept = engine.execute(op(OperationType.COPY, siblingDir.path, destination = root.path), ConflictPolicy.KEEP_BOTH)
+        assertTrue(kept is EngineOutcome.Success)
+        assertEquals("new", File(root, "b (1)/new.txt").readText())
+        assertEquals("old", File(existing, "old.txt").readText())
+
+        val overwritten = engine.execute(op(OperationType.COPY, siblingDir.path, destination = root.path), ConflictPolicy.OVERWRITE)
+        assertTrue(overwritten is EngineOutcome.Success)
+        assertEquals("new", File(existing, "new.txt").readText())
+        assertFalse(File(existing, "old.txt").exists())
+        assertEquals("new", File(siblingDir, "new.txt").readText())
+
+        val externalFile = File(root, "other/b").apply {
+            parentFile!!.mkdirs()
+            writeText("external-file")
+        }
+        val moved = engine.execute(op(OperationType.MOVE, externalFile.path, destination = root.path), ConflictPolicy.OVERWRITE)
+        assertTrue(moved is EngineOutcome.Success)
+        assertTrue(File(root, "b").isFile)
+        assertEquals("external-file", File(root, "b").readText())
+        assertFalse(externalFile.exists())
+    }
+
+    @Test
+    fun transferRejectsSymlinkSourceInsideCandidate() {
+        val root = temp.newFolder("symlink-contains-root")
+        val outer = File(root, "b").apply { mkdirs() }
+        val outsideTarget = File(temp.newFolder("symlink-outside"), "target.txt").apply { writeText("target") }
+        val linkInside = File(outer, "b")
+        createSymlinkOrSkip(linkInside, outsideTarget)
+
+        for (type in listOf(OperationType.COPY, OperationType.MOVE, OperationType.CUT)) {
+            try {
+                engine.execute(op(type, linkInside.path, destination = root.path), ConflictPolicy.OVERWRITE)
+                fail("$type of symlink ${linkInside.path} into ${root.path} should fail")
+            } catch (_: IOException) {
+                // expected
+            }
+            assertTrue(Files.isSymbolicLink(linkInside.toPath()))
+            assertEquals("target", outsideTarget.readText())
+        }
+
+        // Also verify a dangling symlink inside candidate is rejected without destroying candidate/source.
+        val danglingRoot = temp.newFolder("dangling-contains-root")
+        val danglingOuter = File(danglingRoot, "b").apply { mkdirs() }
+        val danglingLink = File(danglingOuter, "b")
+        createSymlinkOrSkip(danglingLink, File(danglingRoot, "nonexistent-target"))
+
+        try {
+            engine.execute(op(OperationType.MOVE, danglingLink.path, destination = danglingRoot.path), ConflictPolicy.OVERWRITE)
+            fail("MOVE of dangling symlink inside candidate should fail")
+        } catch (_: IOException) {
+            // expected
+        }
+        assertTrue(Files.isSymbolicLink(danglingLink.toPath()))
+    }
+
+    @Test
+    fun renameCaseOnlyWithoutCollisionSucceedsAcrossPolicies() {
+        val dir = temp.newFolder("rename-case-only")
+        val lower = File(dir, "a.txt").apply { writeText("payload") }
+
+        val toUpper = engine.execute(op(OperationType.RENAME, lower.path, newName = "A.txt"))
+        assertTrue(toUpper is EngineOutcome.Success)
+        assertEquals(listOf("A.txt"), dir.list()?.toList())
+        assertEquals("payload", File(dir, "A.txt").readText())
+
+        val backToLower = engine.execute(
+            op(OperationType.RENAME, File(dir, "A.txt").path, newName = "a.txt"),
+            ConflictPolicy.OVERWRITE,
+        )
+        assertTrue(backToLower is EngineOutcome.Success)
+        assertEquals(listOf("a.txt"), dir.list()?.toList())
+        assertEquals("payload", File(dir, "a.txt").readText())
+
+        val toUpperWithSkip = engine.execute(
+            op(OperationType.RENAME, File(dir, "a.txt").path, newName = "A.txt"),
+            ConflictPolicy.SKIP,
+        )
+        assertTrue(toUpperWithSkip is EngineOutcome.Success)
+        assertEquals(listOf("A.txt"), dir.list()?.toList())
+        assertEquals("payload", File(dir, "A.txt").readText())
+    }
+
+    @Test
+    fun renameCaseDifferenceWithDistinctTargetTriggersConflictHandling() {
+        val dir = temp.newFolder("rename-case-conflict")
+        assumeTrue("Requires a case-sensitive filesystem", isCaseSensitiveVolume(dir))
+
+        val lower = File(dir, "a.txt").apply { writeText("lower") }
+        val upper = File(dir, "A.txt").apply { writeText("upper") }
+
+        val conflict = engine.execute(op(OperationType.RENAME, lower.path, newName = "A.txt"))
+        assertTrue(conflict is EngineOutcome.Conflict)
+        assertEquals("lower", lower.readText())
+        assertEquals("upper", upper.readText())
+
+        val skipped = engine.execute(op(OperationType.RENAME, lower.path, newName = "A.txt"), ConflictPolicy.SKIP)
+        assertTrue(skipped is EngineOutcome.Skipped)
+        assertEquals("lower", lower.readText())
+        assertEquals("upper", upper.readText())
+
+        val kept = engine.execute(op(OperationType.RENAME, lower.path, newName = "A.txt"), ConflictPolicy.KEEP_BOTH)
+        assertTrue(kept is EngineOutcome.Success)
+        assertFalse(lower.exists())
+        assertEquals("upper", upper.readText())
+        assertEquals("lower", File(dir, "A (1).txt").readText())
+
+        lower.writeText("replacement")
+        val overwritten = engine.execute(op(OperationType.RENAME, lower.path, newName = "A.txt"), ConflictPolicy.OVERWRITE)
+        assertTrue(overwritten is EngineOutcome.Success)
+        assertFalse(lower.exists())
+        assertEquals("replacement", upper.readText())
+    }
+
+    @Test
+    fun renameCaseDifferenceWithHardLinkTriggersConflictHandling() {
+        val dir = temp.newFolder("rename-case-hardlink")
+        assumeTrue("Requires a case-sensitive filesystem", isCaseSensitiveVolume(dir))
+
+        val lower = File(dir, "a.txt").apply { writeText("shared") }
+        val upper = File(dir, "A.txt")
+        try {
+            Files.createLink(upper.toPath(), lower.toPath())
+        } catch (_: UnsupportedOperationException) {
+            assumeTrue("Filesystem does not support hard links", false)
+        } catch (_: IOException) {
+            assumeTrue("Filesystem does not support hard links", false)
+        }
+
+        val conflict = engine.execute(op(OperationType.RENAME, lower.path, newName = "A.txt"))
+        assertTrue(conflict is EngineOutcome.Conflict)
+        assertTrue(lower.exists())
+        assertTrue(upper.exists())
+
+        val overwritten = engine.execute(op(OperationType.RENAME, lower.path, newName = "A.txt"), ConflictPolicy.OVERWRITE)
+        assertTrue(overwritten is EngineOutcome.Success)
+        assertFalse(lower.exists())
+        assertEquals("shared", upper.readText())
+    }
+
+    @Test
+    fun renameCaseDifferenceWithSymlinksHandlesConflictsSafely() {
+        val dir = temp.newFolder("rename-case-symlink")
+        assumeTrue("Requires a case-sensitive filesystem", isCaseSensitiveVolume(dir))
+
+        val sharedTarget = File(temp.newFolder("rename-symlink-target"), "target.txt").apply { writeText("shared") }
+        val linkLower = File(dir, "a.txt")
+        val linkUpper = File(dir, "A.txt")
+        createSymlinkOrSkip(linkLower, sharedTarget)
+        createSymlinkOrSkip(linkUpper, sharedTarget)
+
+        // Two distinct symlinks pointing to the same target must still trigger conflict handling.
+        val sameTargetConflict = engine.execute(op(OperationType.RENAME, linkLower.path, newName = "A.txt"))
+        assertTrue(sameTargetConflict is EngineOutcome.Conflict)
+        assertTrue(Files.isSymbolicLink(linkLower.toPath()))
+        assertTrue(Files.isSymbolicLink(linkUpper.toPath()))
+
+        val sameTargetOverwrite = engine.execute(op(OperationType.RENAME, linkLower.path, newName = "A.txt"), ConflictPolicy.OVERWRITE)
+        assertTrue(sameTargetOverwrite is EngineOutcome.Success)
+        assertFalse(FileOps.existsNoFollow(linkLower))
+        assertTrue(Files.isSymbolicLink(linkUpper.toPath()))
+        assertEquals("shared", sharedTarget.readText())
+
+        // Symlink pointing directly at a distinct real file whose name differs only by case.
+        val realUpper = File(dir, "B.txt").apply { writeText("real-upper") }
+        val linkToUpper = File(dir, "b.txt")
+        createSymlinkOrSkip(linkToUpper, realUpper)
+
+        val linkToRealConflict = engine.execute(op(OperationType.RENAME, linkToUpper.path, newName = "B.txt"))
+        assertTrue(linkToRealConflict is EngineOutcome.Conflict)
+        assertTrue(Files.isSymbolicLink(linkToUpper.toPath()))
+        assertFalse(Files.isSymbolicLink(realUpper.toPath()))
+        assertEquals("real-upper", realUpper.readText())
+
+        // Real file renamed to a case-differing symlink that points back to the real file.
+        val realLower = File(dir, "c.txt").apply { writeText("real-lower") }
+        val linkToLower = File(dir, "C.txt")
+        createSymlinkOrSkip(linkToLower, realLower)
+
+        val realToLinkConflict = engine.execute(op(OperationType.RENAME, realLower.path, newName = "C.txt"))
+        assertTrue(realToLinkConflict is EngineOutcome.Conflict)
+        assertEquals("real-lower", realLower.readText())
+        assertTrue(Files.isSymbolicLink(linkToLower.toPath()))
+
+        val realToLinkOverwrite = engine.execute(op(OperationType.RENAME, realLower.path, newName = "C.txt"), ConflictPolicy.OVERWRITE)
+        assertTrue(realToLinkOverwrite is EngineOutcome.Success)
+        assertFalse(FileOps.existsNoFollow(realLower))
+        assertFalse(Files.isSymbolicLink(linkToLower.toPath()))
+        assertEquals("real-lower", linkToLower.readText())
+
+        // Two distinct dangling symlinks differing only by case.
+        val missing = File(dir, "does-not-exist")
+        val danglingLower = File(dir, "d.txt")
+        val danglingUpper = File(dir, "D.txt")
+        createSymlinkOrSkip(danglingLower, missing)
+        createSymlinkOrSkip(danglingUpper, missing)
+
+        val danglingConflict = engine.execute(op(OperationType.RENAME, danglingLower.path, newName = "D.txt"))
+        assertTrue(danglingConflict is EngineOutcome.Conflict)
+        assertTrue(Files.isSymbolicLink(danglingLower.toPath()))
+        assertTrue(Files.isSymbolicLink(danglingUpper.toPath()))
+    }
+
+    @Test
     fun missingSourceFailsForSingleSourceOperations() {
         val missing = File(temp.root, "ghost.txt").path
         for (type in listOf(OperationType.COPY, OperationType.MOVE, OperationType.RENAME, OperationType.DELETE)) {
@@ -258,6 +515,27 @@ class OperationEngineTest {
             } catch (_: IOException) {
                 // expected
             }
+        }
+    }
+
+    private fun isCaseSensitiveVolume(dir: File): Boolean {
+        val probeLower = File(dir, ".case-probe")
+        val probeUpper = File(dir, ".CASE-PROBE")
+        probeLower.writeText("probe")
+        return try {
+            !probeUpper.exists()
+        } finally {
+            probeLower.delete()
+        }
+    }
+
+    private fun createSymlinkOrSkip(link: File, target: File) {
+        try {
+            Files.createSymbolicLink(link.toPath(), target.toPath())
+        } catch (_: UnsupportedOperationException) {
+            assumeTrue("Filesystem does not support symlinks", false)
+        } catch (_: IOException) {
+            assumeTrue("Filesystem does not support symlinks", false)
         }
     }
 
