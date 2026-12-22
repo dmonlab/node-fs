@@ -2,12 +2,13 @@ package com.dmonlab.nodefs.ui.browse
 
 import android.Manifest
 import android.os.Build
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -47,6 +48,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -57,6 +59,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -64,12 +67,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -179,7 +186,18 @@ fun BrowseScreen(
         }
     }
 
-    BackHandler(enabled = !state.isHome) { viewModel.navigateUp() }
+    var backProgress by remember { mutableFloatStateOf(0f) }
+    val layoutDirection = LocalLayoutDirection.current
+    val backDirection = if (layoutDirection == LayoutDirection.Ltr) 1f else -1f
+    // Progress-aware back for the in-screen folder stack; NavHost stays in charge at Home.
+    PredictiveBackHandler(enabled = state.canGoUp || state.isSelectionMode) { progress ->
+        try {
+            progress.collect { event -> backProgress = event.progress.coerceIn(0f, 1f) }
+            viewModel.navigateUp()
+        } finally {
+            backProgress = 0f
+        }
+    }
 
     var propertiesEntry by remember { mutableStateOf<FileEntry?>(null) }
     var renameEntry by remember { mutableStateOf<FileEntry?>(null) }
@@ -211,7 +229,17 @@ fun BrowseScreen(
         ?: state.roots.firstOrNull()?.path
         ?: "/"
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                translationX = backProgress * size.width * backDirection
+                val scale = 1f - 0.1f * backProgress
+                scaleX = scale
+                scaleY = scale
+                alpha = 1f - 0.25f * backProgress
+            },
+    ) {
         when (val place = state.currentPlace) {
             BrowsePlace.Home -> HomeContent(
                 state = state,
@@ -637,10 +665,24 @@ private fun BrowserTopBar(
 ) {
     var sortExpanded by remember { mutableStateOf(false) }
     var moreExpanded by remember { mutableStateOf(false) }
+    var editingPath by remember { mutableStateOf(false) }
+    var pathInput by remember { mutableStateOf("") }
     val currentFolderPinned = state.currentDirectoryPath?.let { "local:$it" in state.pinnedKeys } == true
+    val currentDirectory = state.currentDirectoryPath
+    val storageRoot = state.currentStorageRoot
+    val openPathEditor: () -> Unit = {
+        pathInput = currentDirectory.orEmpty()
+        editingPath = true
+    }
     TopAppBar(
         title = {
-            Column {
+            Column(
+                modifier = if (currentDirectory != null) {
+                    Modifier.clickable(onClick = openPathEditor)
+                } else {
+                    Modifier
+                },
+            ) {
                 Text(
                     text = state.currentTitle,
                     maxLines = 1,
@@ -659,6 +701,9 @@ private fun BrowserTopBar(
         },
         navigationIcon = { BackIconButton(onClick = viewModel::navigateUp) },
         actions = {
+            IconButton(onClick = viewModel::navigateUp, enabled = state.canGoUp) {
+                Icon(painter = painterResource(R.drawable.ic_arrow_upward), contentDescription = stringResource(R.string.action_up_one_level))
+            }
             IconButton(onClick = {
                 viewModel.setViewMode(if (state.viewMode == ViewMode.LIST) ViewMode.GRID else ViewMode.LIST)
             }) {
@@ -671,7 +716,7 @@ private fun BrowserTopBar(
                 Icon(painter = painterResource(R.drawable.ic_sort), contentDescription = "Sort")
             }
             IconButton(onClick = { moreExpanded = true }) {
-                Icon(painter = painterResource(R.drawable.ic_more_vert), contentDescription = "More actions")
+                Icon(painter = painterResource(R.drawable.ic_more_vert), contentDescription = stringResource(R.string.action_more_actions))
             }
         },
     )
@@ -689,12 +734,12 @@ private fun BrowserTopBar(
     }
     if (moreExpanded) {
         NodeFsActionTray(
-            title = "More actions",
+            title = stringResource(R.string.action_more_actions),
             subtitle = state.currentTitle,
             onDismissRequest = { moreExpanded = false },
         ) {
             TrayActionItem(
-                label = "New folder",
+                label = stringResource(R.string.action_new_folder),
                 icon = R.drawable.ic_create_new_folder,
                 onClick = {
                     moreExpanded = false
@@ -702,7 +747,7 @@ private fun BrowserTopBar(
                 },
             )
             TrayActionItem(
-                label = "New file",
+                label = stringResource(R.string.action_new_file),
                 icon = R.drawable.ic_note_add,
                 onClick = {
                     moreExpanded = false
@@ -710,7 +755,7 @@ private fun BrowserTopBar(
                 },
             )
             TrayActionItem(
-                label = "Select all",
+                label = stringResource(R.string.action_select_all),
                 icon = R.drawable.ic_check,
                 enabled = state.visibleEntries.isNotEmpty(),
                 onClick = {
@@ -727,11 +772,36 @@ private fun BrowserTopBar(
                         viewModel.togglePinCurrentFolder()
                     },
                 )
+                TrayActionItem(
+                    label = stringResource(R.string.action_edit_directory),
+                    icon = R.drawable.ic_edit,
+                    onClick = {
+                        moreExpanded = false
+                        openPathEditor()
+                    },
+                )
+                TrayActionItem(
+                    label = stringResource(R.string.action_go_storage_root),
+                    icon = R.drawable.ic_home,
+                    enabled = storageRoot != null && storageRoot.path != currentDirectory,
+                    onClick = {
+                        moreExpanded = false
+                        viewModel.goToStorageRoot()
+                    },
+                )
             }
+            TrayActionItem(
+                label = stringResource(R.string.action_go_home),
+                icon = R.drawable.ic_folder,
+                onClick = {
+                    moreExpanded = false
+                    viewModel.goHome()
+                },
+            )
             if (state.refreshControls != RefreshControls.PULL_ONLY) {
                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                 TrayActionItem(
-                    label = "Refresh",
+                    label = stringResource(R.string.action_refresh),
                     icon = R.drawable.ic_refresh,
                     onClick = {
                         moreExpanded = false
@@ -739,6 +809,27 @@ private fun BrowserTopBar(
                     },
                 )
             }
+        }
+    }
+    if (editingPath) {
+        NodeFsTray(
+            title = stringResource(R.string.dialog_edit_directory_title),
+            subtitle = stringResource(R.string.dialog_edit_directory_subtitle),
+            onDismissRequest = { editingPath = false },
+            actions = {
+                TextButton(onClick = { editingPath = false }) { Text(stringResource(R.string.action_cancel)) }
+                Button(onClick = {
+                    if (viewModel.openDirectoryByInput(pathInput)) editingPath = false
+                }) { Text(stringResource(R.string.action_go)) }
+            },
+        ) {
+            OutlinedTextField(
+                value = pathInput,
+                onValueChange = { pathInput = it },
+                label = { Text(stringResource(R.string.field_folder_path)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }
@@ -762,7 +853,7 @@ private fun SortMenu(
             TrayActionItem(
                 label = field.label,
                 subtitle = if (selected) {
-                    if (ascending) "Ascending" else "Descending"
+                    if (ascending) stringResource(R.string.action_ascending) else stringResource(R.string.action_descending)
                 } else {
                     null
                 },
@@ -782,11 +873,11 @@ private fun SelectionTopBar(count: Int, onClose: () -> Unit, onSelectAll: () -> 
         title = { Text("$count selected") },
         navigationIcon = {
             IconButton(onClick = onClose) {
-                Icon(painter = painterResource(R.drawable.ic_close), contentDescription = "Clear selection")
+                Icon(painter = painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.cd_clear_selection))
             }
         },
         actions = {
-            TextButton(onClick = onSelectAll) { Text("Select all") }
+            TextButton(onClick = onSelectAll) { Text(stringResource(R.string.action_select_all)) }
         },
     )
 }
@@ -911,7 +1002,7 @@ private fun FileRow(
                 IconButton(onClick = { menuExpanded = true }) {
                     Icon(
                         painter = painterResource(R.drawable.ic_more_vert),
-                        contentDescription = "Actions for ${entry.name}",
+                        contentDescription = stringResource(R.string.cd_actions_for, entry.name),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -927,12 +1018,13 @@ private fun FileRow(
     }
 }
 
+@Composable
 private fun listMetadata(entry: FileEntry, timestampFormat: TimestampFormat): String {
     val timestamp = FileFormats.formatTimestamp(entry.lastModified, timestampFormat)
     return if (entry.isDirectory) {
-        "Modified $timestamp"
+        stringResource(R.string.tag_folder_modified, timestamp)
     } else {
-        "${FileFormats.formatSize(entry.size)} · $timestamp"
+        stringResource(R.string.tag_size_modified, FileFormats.formatSize(entry.size), timestamp)
     }
 }
 
@@ -1081,7 +1173,7 @@ private fun FileGridCard(
                         ) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_more_vert),
-                                contentDescription = "Actions for ${entry.name}",
+                                contentDescription = stringResource(R.string.cd_actions_for, entry.name),
                                 tint = scheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp),
                             )
@@ -1106,7 +1198,7 @@ private fun FileGridCard(
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = if (entry.isDirectory) "Folder" else FileFormats.formatSize(entry.size),
+                    text = if (entry.isDirectory) stringResource(R.string.tag_folder) else FileFormats.formatSize(entry.size),
                     style = MaterialTheme.typography.bodySmall,
                     color = if (selected) scheme.onSecondaryContainer.copy(alpha = 0.8f) else scheme.onSurfaceVariant,
                     maxLines = 1,
@@ -1128,11 +1220,11 @@ private fun FileActionsMenu(
     if (!expanded) return
     NodeFsActionTray(
         title = entry.name,
-        subtitle = if (entry.isDirectory) "Folder" else FileFormats.formatSize(entry.size),
+        subtitle = if (entry.isDirectory) stringResource(R.string.tag_folder) else FileFormats.formatSize(entry.size),
         onDismissRequest = onDismiss,
     ) {
         TrayActionItem(
-            label = if (entry.isDirectory) "Open folder" else "Open",
+            label = stringResource(if (entry.isDirectory) R.string.action_open_folder else R.string.action_open),
             icon = if (entry.isDirectory) R.drawable.ic_folder else R.drawable.ic_file,
             onClick = {
                 onDismiss()
@@ -1150,7 +1242,7 @@ private fun FileActionsMenu(
             )
         }
         TrayActionItem(
-            label = if (pinned) "Unpin" else "Pin",
+            label = stringResource(if (pinned) R.string.action_unpin else R.string.action_pin),
             icon = if (pinned) R.drawable.ic_bookmark else R.drawable.ic_bookmark_border,
             onClick = {
                 onDismiss()
@@ -1159,7 +1251,7 @@ private fun FileActionsMenu(
         )
         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
         TrayActionItem(
-            label = "Copy to…",
+            label = stringResource(R.string.action_copy_to),
             icon = R.drawable.ic_copy,
             onClick = {
                 onDismiss()
@@ -1167,7 +1259,7 @@ private fun FileActionsMenu(
             },
         )
         TrayActionItem(
-            label = "Cut to…",
+            label = stringResource(R.string.action_cut_to),
             icon = R.drawable.ic_cut,
             onClick = {
                 onDismiss()
@@ -1175,7 +1267,7 @@ private fun FileActionsMenu(
             },
         )
         TrayActionItem(
-            label = "Move to…",
+            label = stringResource(R.string.action_move_to),
             icon = R.drawable.ic_move,
             onClick = {
                 onDismiss()
@@ -1183,7 +1275,7 @@ private fun FileActionsMenu(
             },
         )
         TrayActionItem(
-            label = "Rename…",
+            label = stringResource(R.string.action_rename) + "…",
             icon = R.drawable.ic_edit,
             onClick = {
                 onDismiss()
@@ -1191,7 +1283,7 @@ private fun FileActionsMenu(
             },
         )
         TrayActionItem(
-            label = "Compress…",
+            label = stringResource(R.string.action_compress) + "…",
             icon = R.drawable.ic_archive,
             onClick = {
                 onDismiss()
@@ -1199,7 +1291,7 @@ private fun FileActionsMenu(
             },
         )
         TrayActionItem(
-            label = "Delete…",
+            label = stringResource(R.string.action_delete) + "…",
             icon = R.drawable.ic_delete,
             destructive = true,
             onClick = {
@@ -1209,7 +1301,7 @@ private fun FileActionsMenu(
         )
         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
         TrayActionItem(
-            label = "Properties",
+            label = stringResource(R.string.action_properties),
             icon = R.drawable.ic_info,
             onClick = {
                 onDismiss()
@@ -1399,7 +1491,7 @@ private fun TrashCard(
                     IconButton(onClick = onPreview) {
                         Icon(
                             painter = painterResource(R.drawable.ic_open_in_new),
-                            contentDescription = "Preview ${item.name}",
+                            contentDescription = stringResource(R.string.cd_preview_file, item.name),
                             tint = MaterialTheme.colorScheme.primary,
                         )
                     }

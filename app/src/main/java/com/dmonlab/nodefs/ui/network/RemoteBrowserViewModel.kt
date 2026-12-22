@@ -15,6 +15,8 @@ import com.dmonlab.nodefs.data.model.SortOrder
 import com.dmonlab.nodefs.data.model.TimestampFormat
 import com.dmonlab.nodefs.data.remote.RemoteType
 import com.dmonlab.nodefs.data.remote.friendlyRemoteError
+import com.dmonlab.nodefs.data.remote.joinRemotePath
+import com.dmonlab.nodefs.data.remote.normalizeRemotePath
 import com.dmonlab.nodefs.data.remote.remoteType
 import com.dmonlab.nodefs.data.remote.startPath
 import com.dmonlab.nodefs.data.sortEntries
@@ -146,6 +148,56 @@ class RemoteBrowserViewModel(
             )
         }
         loadCurrent()
+    }
+
+    /** Jumps straight back to the connection's start path, dropping nested breadcrumbs. */
+    fun goToRoot() {
+        val current = _state.value
+        if (current.crumbs.size <= 1) return
+        _state.update {
+            it.copy(
+                crumbs = it.crumbs.take(1),
+                entries = emptyList(),
+                refreshing = false,
+                error = null,
+            )
+        }
+        loadCurrent()
+    }
+
+    /**
+     * Navigates to a typed remote path (absolute, or relative to the current folder). Cloud SAF
+     * folders use opaque document URIs, so they stay on breadcrumb navigation.
+     */
+    fun openPath(rawPath: String): Boolean {
+        val loaded = connection ?: return false
+        if (loaded.remoteType() == RemoteType.CLOUD) {
+            container.messages.show("Cloud folders use breadcrumb navigation, not typed paths.")
+            return false
+        }
+        val input = rawPath.trim()
+        if (input.isEmpty()) return false
+        val start = loaded.startPath()
+        val target = normalizeRemotePath(
+            if (input.startsWith("/")) input else joinRemotePath(_state.value.currentPath, input),
+        )
+        val baseLabel = start
+        val crumbs = buildList {
+            add(RemoteCrumb(baseLabel, start))
+            if (target != start) {
+                add(RemoteCrumb(if (target == "/") "/" else FileFormats.humanName(target), target))
+            }
+        }
+        _state.update {
+            it.copy(
+                crumbs = crumbs,
+                entries = emptyList(),
+                refreshing = false,
+                error = null,
+            )
+        }
+        loadCurrent()
+        return true
     }
 
     private fun loadCurrent() {

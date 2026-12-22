@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import com.dmonlab.nodefs.data.model.MaterialYouStyle
 import com.dmonlab.nodefs.data.model.ThemeMode
 
 /**
@@ -123,6 +124,7 @@ private val NodeFsTypography: Typography = Typography().let { base ->
 fun NodeFsTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     dynamicColor: Boolean = true,
+    materialYouStyle: MaterialYouStyle = MaterialYouStyle.SYSTEM,
     content: @Composable () -> Unit,
 ) {
     val darkTheme = when (themeMode) {
@@ -134,7 +136,8 @@ fun NodeFsTheme(
     val dynamicActive = dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val colorScheme = when {
         dynamicActive ->
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            resolveMaterialYouScheme(context, materialYouStyle, darkTheme)
+                ?: if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         darkTheme -> NodeFsDarkScheme
         else -> NodeFsLightScheme
     }

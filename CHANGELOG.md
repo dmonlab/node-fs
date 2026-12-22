@@ -5,6 +5,11 @@ All notable changes to Node FS are documented here. The `## <version>` section m
 
 ## Unreleased
 
+- Stabilized the Home header as a compact top app bar that no longer collapses or changes height after scrolling.
+- Matched the latest m3e-template predictive-back motion: 280 ms shared-axis forward slides, 300 ms full-screen scale/fade predictive pop transitions with opaque route surfaces, and progress-seeking back previews for the in-folder stack, remote subfolders and dirty editor.
+- Added explicit Up and connection/storage Root navigation plus Edit directory path entry for local folders and non-cloud remote servers; current paths are tappable.
+- Added Material You style choices under Settings → Appearance (System default, Tonal spot, Vibrant, Expressive), still driven only by the wallpaper/system seed with the brand palette fallback.
+- Moved shared action labels, dialog strings and metadata templates into `strings.xml`.
 - Added Settings → Refresh controls with Pull only (default, Refresh buttons removed), Button only (pull-to-refresh disabled) and Both. Refresh buttons now appear on Home, in Browse's More tray and in the remote browser only when enabled.
 - Reworked Home storage cards: a single card spans full width, and external storage plus cloud/network sources (SMB, WebDAV, cloud drives; not SFTP/FTP) share the row two-up. Saved cloud cards are tappable to open their remote browser.
 - Removed redundant file-type descriptions from local/remote file rows, grid cards, the action tray and pinned cards so metadata no longer clips; format details remain in the preview header and Properties.

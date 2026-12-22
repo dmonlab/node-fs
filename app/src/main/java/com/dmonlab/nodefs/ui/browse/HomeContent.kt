@@ -24,24 +24,22 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeTopAppBar
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -85,32 +83,30 @@ fun HomeContent(
     onDismissHero: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
     val showRefreshButton = state.refreshControls != RefreshControls.PULL_ONLY
     val storageCards = buildList {
         state.roots.sortedByDescending { it.isPrimary }.forEach { add(HomeStorageCard.Local(it)) }
         state.storageConnections.forEach { add(HomeStorageCard.Remote(it)) }
     }
     Scaffold(
-        modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        modifier = modifier,
         topBar = {
-            LargeTopAppBar(
+            TopAppBar(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         NodeFsBrandMark(size = 36.dp, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text("Node FS")
+                        Text(stringResource(R.string.app_name))
                     }
                 },
                 actions = {
                     IconButton(onClick = onOpenSettings) {
                         Icon(
                             painter = painterResource(R.drawable.ic_settings),
-                            contentDescription = "Settings",
+                            contentDescription = stringResource(R.string.cd_settings),
                         )
                     }
                 },
-                scrollBehavior = scrollBehavior,
             )
         },
     ) { padding ->
@@ -140,7 +136,7 @@ fun HomeContent(
                 item(key = "storage-header") {
                     SectionHeader(
                         title = "Storage",
-                        actionLabel = if (showRefreshButton) "Refresh" else null,
+                        actionLabel = if (showRefreshButton) stringResource(R.string.action_refresh) else null,
                         onAction = if (showRefreshButton) onRefresh else null,
                         modifier = Modifier.padding(top = 8.dp),
                     )
@@ -254,7 +250,7 @@ private fun HeroCard(accessGranted: Boolean, onDismiss: () -> Unit) {
             }
             Spacer(Modifier.height(16.dp))
             Text(
-                text = "Your files, in flow.",
+                text = stringResource(R.string.app_tagline),
                 style = MaterialTheme.typography.headlineMedium,
                 color = scheme.onPrimaryContainer,
             )
@@ -418,9 +414,9 @@ private fun RemoteStorageCard(connection: RemoteConnectionEntity, onClick: () ->
             Spacer(Modifier.height(16.dp))
             Text(
                 text = when {
-                    type == RemoteType.CLOUD -> "Cloud folder"
+                    type == RemoteType.CLOUD -> stringResource(R.string.tag_cloud_folder)
                     connection.host.isNotBlank() -> connection.host
-                    else -> "Remote storage"
+                    else -> stringResource(R.string.tag_remote_storage)
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
@@ -429,7 +425,7 @@ private fun RemoteStorageCard(connection: RemoteConnectionEntity, onClick: () ->
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "Tap to browse",
+                text = stringResource(R.string.tag_tap_to_browse),
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.primary,
                 maxLines = 1,
@@ -555,9 +551,9 @@ private fun PinnedPreviewCard(bookmark: Bookmark, onClick: () -> Unit) {
                 )
                 Text(
                     text = when {
-                        bookmark.remoteId != null -> "Remote"
-                        bookmark.isDirectory -> "Folder"
-                        else -> "File"
+                        bookmark.remoteId != null -> stringResource(R.string.tag_remote)
+                        bookmark.isDirectory -> stringResource(R.string.tag_folder)
+                        else -> stringResource(R.string.tag_file)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

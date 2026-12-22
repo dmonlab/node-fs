@@ -72,6 +72,11 @@ data class BrowseUiState(
     val currentPlace: BrowsePlace get() = stack.last()
     val isHome: Boolean get() = currentPlace is BrowsePlace.Home
     val currentDirectoryPath: String? get() = (currentPlace as? BrowsePlace.Directory)?.path
+    val currentStorageRoot: StorageRoot?
+        get() = currentDirectoryPath?.let { path ->
+            roots.firstOrNull { root -> path == root.path || path.startsWith(root.path + File.separator) }
+        }
+    val canGoUp: Boolean get() = stack.size > 1
     val isSelectionMode: Boolean get() = selectedPaths.isNotEmpty()
     val selectedEntries: List<FileEntry> get() = entries.filter { it.path in selectedPaths }
     val currentTitle: String
@@ -212,6 +217,37 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
         }
         if (title != null) _state.update { it.copy(roots = it.roots) }
         launchLoad(BrowsePlace.Directory(normalized), resetFilter = true, forceCategory = false)
+    }
+
+    /**
+     * Navigates to an absolute local directory typed by the user. Validates that the path exists
+     * and is a folder before replacing the stack with its ancestor chain.
+     */
+    fun openDirectoryByInput(rawPath: String): Boolean {
+        val input = rawPath.trim()
+        if (input.isEmpty()) {
+            container.messages.show("Enter a folder path.")
+            return false
+        }
+        val normalized = runCatching { File(input).absoluteFile.normalize().path }.getOrDefault(input)
+        val target = File(normalized)
+        if (!target.exists()) {
+            container.messages.show("Folder not found: $normalized")
+            return false
+        }
+        if (!target.isDirectory) {
+            container.messages.show("That path is a file, not a folder: $normalized")
+            return false
+        }
+        openDirectoryByPath(normalized)
+        return true
+    }
+
+    /** Jumps from the current folder to the root of the storage volume that contains it. */
+    fun goToStorageRoot() {
+        val root = _state.value.currentStorageRoot ?: return
+        if (_state.value.currentDirectoryPath == root.path) return
+        openDirectoryByPath(root.path)
     }
 
     /** Opens a folder with its ancestor stack so Up walks back toward the storage root. */

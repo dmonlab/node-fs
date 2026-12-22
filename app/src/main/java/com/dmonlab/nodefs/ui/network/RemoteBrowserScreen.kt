@@ -1,6 +1,6 @@
 package com.dmonlab.nodefs.ui.network
 
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -18,20 +18,24 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -39,8 +43,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dmonlab.nodefs.R
@@ -48,10 +56,12 @@ import com.dmonlab.nodefs.data.FileFormats
 import com.dmonlab.nodefs.data.model.FileEntry
 import com.dmonlab.nodefs.data.model.RefreshControls
 import com.dmonlab.nodefs.data.model.TimestampFormat
+import com.dmonlab.nodefs.data.remote.RemoteType
 import com.dmonlab.nodefs.ui.components.BackIconButton
 import com.dmonlab.nodefs.ui.components.EmptyState
 import com.dmonlab.nodefs.ui.components.NodeFsActionTray
 import com.dmonlab.nodefs.ui.components.NodeFsIconTile
+import com.dmonlab.nodefs.ui.components.NodeFsTray
 import com.dmonlab.nodefs.ui.components.TrayActionItem
 import com.dmonlab.nodefs.ui.components.fileIconRes
 import com.dmonlab.nodefs.ui.components.kindTint
@@ -78,17 +88,47 @@ fun RemoteBrowserScreen(
     val goBack: () -> Unit = {
         if (state.canGoUp) viewModel.navigateUp() else onBack()
     }
-    // Let NavHost handle back (with its predictive transition) at the connection root.
-    BackHandler(enabled = state.canGoUp) { viewModel.navigateUp() }
+    var backProgress by remember { mutableFloatStateOf(0f) }
+    val layoutDirection = LocalLayoutDirection.current
+    val backDirection = if (layoutDirection == LayoutDirection.Ltr) 1f else -1f
+    // Progress-aware back for remote subfolders; NavHost handles the connection root.
+    PredictiveBackHandler(enabled = state.canGoUp) { progress ->
+        try {
+            progress.collect { event -> backProgress = event.progress.coerceIn(0f, 1f) }
+            viewModel.navigateUp()
+        } finally {
+            backProgress = 0f
+        }
+    }
+    var editingPath by remember { mutableStateOf(false) }
+    var pathInput by remember { mutableStateOf("") }
+    val canEditPath = state.type != RemoteType.CLOUD
+    val openPathEditor: () -> Unit = {
+        pathInput = state.currentPath
+        editingPath = true
+    }
 
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                translationX = backProgress * size.width * backDirection
+                val scale = 1f - 0.1f * backProgress
+                scaleX = scale
+                scaleY = scale
+                alpha = 1f - 0.25f * backProgress
+            },
+    ) {
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         topBar = {
             TopAppBar(
                 title = {
-                    Column {
+                    Column(
+                        modifier = if (canEditPath) Modifier.clickable(onClick = openPathEditor) else Modifier,
+                    ) {
                         Text(
-                            text = state.connectionName.ifBlank { "Remote" },
+                            text = state.connectionName.ifBlank { stringResource(R.string.tag_remote) },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -105,9 +145,15 @@ fun RemoteBrowserScreen(
                 },
                 navigationIcon = { BackIconButton(onClick = goBack) },
                 actions = {
+                    IconButton(onClick = viewModel::navigateUp, enabled = state.canGoUp) {
+                        Icon(painter = painterResource(R.drawable.ic_arrow_upward), contentDescription = stringResource(R.string.action_up_one_level))
+                    }
+                    IconButton(onClick = viewModel::goToRoot, enabled = state.canGoUp) {
+                        Icon(painter = painterResource(R.drawable.ic_home), contentDescription = stringResource(R.string.action_connection_root))
+                    }
                     if (state.refreshControls != RefreshControls.PULL_ONLY) {
                         IconButton(onClick = viewModel::refresh, enabled = state.busyPath == null) {
-                            Icon(painter = painterResource(R.drawable.ic_refresh), contentDescription = "Refresh")
+                            Icon(painter = painterResource(R.drawable.ic_refresh), contentDescription = stringResource(R.string.action_refresh))
                         }
                     }
                 },
@@ -174,9 +220,9 @@ fun RemoteBrowserScreen(
                         ) {
                             EmptyState(
                                 icon = R.drawable.ic_cloud,
-                                title = "Couldn't load this folder",
+                                title = stringResource(R.string.tag_could_not_load_folder),
                                 message = state.error.orEmpty(),
-                                actionLabel = "Try again",
+                                actionLabel = stringResource(R.string.action_try_again),
                                 onAction = viewModel::refresh,
                             )
                         }
@@ -189,8 +235,8 @@ fun RemoteBrowserScreen(
                         ) {
                             EmptyState(
                                 icon = R.drawable.ic_folder,
-                                title = "This remote folder is empty",
-                                message = "No files or folders were returned here. Try refreshing to check again.",
+                                title = stringResource(R.string.tag_empty_remote_folder),
+                                message = stringResource(R.string.tag_no_files_folders),
                             )
                         }
 
@@ -217,6 +263,29 @@ fun RemoteBrowserScreen(
                     }
                 }
             }
+        }
+    }
+    }
+
+    if (editingPath && canEditPath) {
+        NodeFsTray(
+            title = stringResource(R.string.dialog_edit_directory_title),
+            subtitle = stringResource(R.string.dialog_edit_remote_directory_subtitle),
+            onDismissRequest = { editingPath = false },
+            actions = {
+                TextButton(onClick = { editingPath = false }) { Text(stringResource(R.string.action_cancel)) }
+                Button(onClick = {
+                    if (viewModel.openPath(pathInput)) editingPath = false
+                }) { Text(stringResource(R.string.action_go)) }
+            },
+        ) {
+            OutlinedTextField(
+                value = pathInput,
+                onValueChange = { pathInput = it },
+                label = { Text(stringResource(R.string.field_remote_path)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }
@@ -278,7 +347,7 @@ private fun RemoteRow(
         IconButton(onClick = { menuExpanded = true }, enabled = !busy) {
             Icon(
                 painter = painterResource(R.drawable.ic_more_vert),
-                contentDescription = "Actions for ${entry.name}",
+                contentDescription = stringResource(R.string.cd_actions_for, entry.name),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -290,7 +359,7 @@ private fun RemoteRow(
             onDismissRequest = { menuExpanded = false },
         ) {
             TrayActionItem(
-                label = if (entry.isDirectory) "Open folder" else "Preview",
+                label = stringResource(if (entry.isDirectory) R.string.action_open_folder else R.string.action_open),
                 icon = if (entry.isDirectory) R.drawable.ic_folder else R.drawable.ic_open_in_new,
                 onClick = {
                     menuExpanded = false
@@ -308,7 +377,7 @@ private fun RemoteRow(
                 )
             }
             TrayActionItem(
-                label = if (pinned) "Unpin" else "Pin",
+                label = stringResource(if (pinned) R.string.action_unpin else R.string.action_pin),
                 icon = if (pinned) R.drawable.ic_bookmark else R.drawable.ic_bookmark_border,
                 onClick = {
                     menuExpanded = false
@@ -319,10 +388,11 @@ private fun RemoteRow(
     }
 }
 
+@Composable
 private fun remoteMetadata(entry: FileEntry, timestampFormat: TimestampFormat): String {
     val timestamp = if (entry.lastModified > 0L) FileFormats.formatTimestamp(entry.lastModified, timestampFormat) else null
     return if (entry.isDirectory) {
-        timestamp?.let { "Modified $it" } ?: "Folder"
+        timestamp?.let { stringResource(R.string.tag_folder_modified, it) } ?: stringResource(R.string.tag_folder)
     } else {
         listOfNotNull(FileFormats.formatSize(entry.size.coerceAtLeast(0L)), timestamp).joinToString(" · ")
     }

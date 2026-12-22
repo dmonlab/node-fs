@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -49,6 +50,7 @@ import com.dmonlab.nodefs.R
 import com.dmonlab.nodefs.data.FileFormats
 import com.dmonlab.nodefs.data.StorageAccess
 import com.dmonlab.nodefs.data.model.AppSettings
+import com.dmonlab.nodefs.data.model.MaterialYouStyle
 import com.dmonlab.nodefs.data.model.RefreshControls
 import com.dmonlab.nodefs.data.model.SortDirection
 import com.dmonlab.nodefs.data.model.SortField
@@ -91,7 +93,7 @@ fun SettingsScreen(
         modifier = Modifier.fillMaxSize(),
         topBar = {
             TopAppBar(
-                title = { Text("Settings") },
+                title = { Text(stringResource(R.string.title_settings)) },
                 navigationIcon = { BackIconButton(onClick = onBack) },
             )
         },
@@ -139,6 +141,29 @@ fun SettingsScreen(
                             onCheckedChange = { enabled -> scope.launch { container.settingsStore.setDynamicColor(enabled) } },
                             enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
                         )
+                    }
+                    if (settings.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        Spacer(Modifier.height(10.dp))
+                        Text("Material You style", style = MaterialTheme.typography.titleSmall)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "Choose how the wallpaper seed is expanded into Material 3 Expressive roles. No custom palettes or seeds.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            MaterialYouStyle.entries.forEach { style ->
+                                FilterChip(
+                                    selected = settings.materialYouStyle == style,
+                                    onClick = { scope.launch { container.settingsStore.setMaterialYouStyle(style) } },
+                                    label = { Text(style.label) },
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -272,9 +297,9 @@ fun SettingsScreen(
                     Spacer(Modifier.height(8.dp))
                     Text(
                         text = when (settings.refreshControls) {
-                            RefreshControls.PULL_ONLY -> "Refresh buttons are hidden. Pull down in lists to refresh."
-                            RefreshControls.BUTTON_ONLY -> "Pull-to-refresh is disabled. Use the Refresh buttons instead."
-                            RefreshControls.BOTH -> "Refresh buttons are shown and pull-to-refresh stays active."
+                            RefreshControls.PULL_ONLY -> stringResource(R.string.action_refresh_controls_pull_only)
+                            RefreshControls.BUTTON_ONLY -> stringResource(R.string.action_refresh_controls_button_only)
+                            RefreshControls.BOTH -> stringResource(R.string.action_refresh_controls_both)
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary,
@@ -330,7 +355,7 @@ fun SettingsScreen(
                         Column {
                             Text("Node FS", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                text = "Your files, in flow.",
+                                text = stringResource(R.string.app_tagline),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

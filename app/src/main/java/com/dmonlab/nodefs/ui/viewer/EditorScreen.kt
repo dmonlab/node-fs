@@ -1,6 +1,6 @@
 package com.dmonlab.nodefs.ui.viewer
 
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -69,7 +69,10 @@ fun EditorScreen(
         if (state.dirty) confirmDiscard = true else onBack()
     }
     // Only intercept back when there are unsaved changes; clean back uses NavHost's predictive transition.
-    BackHandler(enabled = state.dirty) { confirmDiscard = true }
+    PredictiveBackHandler(enabled = state.dirty) { progress ->
+        progress.collect { }
+        confirmDiscard = true
+    }
 
     val syntaxColors = rememberSyntaxColors()
     val transformation = remember(state.fileName, syntaxColors) {

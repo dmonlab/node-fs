@@ -127,6 +127,9 @@ dependencies {
     implementation(libs.bouncycastle.pkix)
     implementation(libs.slf4j.nop)
 
+    // Material You dynamic scheme variants from a wallpaper source colour.
+    implementation(libs.material.color.utilities)
+
     // Archives: ZIP, TAR, TAR.GZ and 7z.
     implementation(libs.commons.compress)
     implementation(libs.xz)

@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.dmonlab.nodefs.data.model.AppSettings
+import com.dmonlab.nodefs.data.model.MaterialYouStyle
 import com.dmonlab.nodefs.data.model.RefreshControls
 import com.dmonlab.nodefs.data.model.SortDirection
 import com.dmonlab.nodefs.data.model.SortField
@@ -29,6 +30,7 @@ class SettingsStore(context: Context) {
     private object Keys {
         val themeMode = stringPreferencesKey("theme_mode")
         val dynamicColor = booleanPreferencesKey("dynamic_color")
+        val materialYouStyle = stringPreferencesKey("material_you_style")
         val viewMode = stringPreferencesKey("view_mode")
         val sortField = stringPreferencesKey("sort_field")
         val sortDirection = stringPreferencesKey("sort_direction")
@@ -45,6 +47,7 @@ class SettingsStore(context: Context) {
             AppSettings(
                 themeMode = prefs[Keys.themeMode]?.let { value -> ThemeMode.entries.firstOrNull { it.name == value } } ?: ThemeMode.SYSTEM,
                 dynamicColor = prefs[Keys.dynamicColor] ?: true,
+                materialYouStyle = prefs[Keys.materialYouStyle]?.let { value -> MaterialYouStyle.entries.firstOrNull { it.name == value } } ?: MaterialYouStyle.SYSTEM,
                 viewMode = prefs[Keys.viewMode]?.let { value -> ViewMode.entries.firstOrNull { it.name == value } } ?: ViewMode.LIST,
                 sortOrder = SortOrder(
                     field = prefs[Keys.sortField]?.let { value -> SortField.entries.firstOrNull { it.name == value } } ?: SortField.NAME,
@@ -62,6 +65,10 @@ class SettingsStore(context: Context) {
 
     suspend fun setDynamicColor(enabled: Boolean) {
         dataStore.edit { it[Keys.dynamicColor] = enabled }
+    }
+
+    suspend fun setMaterialYouStyle(style: MaterialYouStyle) {
+        dataStore.edit { it[Keys.materialYouStyle] = style.name }
     }
 
     suspend fun setViewMode(mode: ViewMode) {

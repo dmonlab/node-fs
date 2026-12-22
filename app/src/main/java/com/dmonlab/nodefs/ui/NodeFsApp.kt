@@ -1,11 +1,20 @@
 package com.dmonlab.nodefs.ui
 
 import android.net.Uri
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -29,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -87,15 +98,44 @@ private const val ROUTE_ARCHIVE = "archive?path={path}&title={title}"
 private val rootRoutes = setOf(ROUTE_BROWSE, ROUTE_QUEUE, ROUTE_NETWORK, ROUTE_PINS)
 
 /**
- * Opaque, edge-to-edge shared-axis slides for page navigation.
- *
- * `predictivePopEnterTransition` / `predictivePopExitTransition` are set explicitly (matching
- * m3e-template) so the predictive back gesture seeks the same motion as a committed pop instead
- * of falling back to Navigation Compose's default predictive scale/fade. A no-bounce spring
- * keeps full-width slides from overshooting and exposing a gap.
+ * Page motion follows the m3e-template Android predictive-back spec:
+ * - forward navigation uses an edge-to-edge shared-axis slide (280 ms, FastOutSlowIn);
+ * - back / predictive back scales the outgoing page 100% -> 90% and fades it over the first 35%
+ *   of progress, then scales the incoming page 110% -> 100% and fades it in over the remainder.
+ * Destinations sit on an opaque surface so previews never reveal the window background.
  */
-private val PageSlideSpec: FiniteAnimationSpec<IntOffset> =
-    spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 380f)
+private val ForwardSlideSpec: FiniteAnimationSpec<IntOffset> =
+    tween(durationMillis = 280, easing = FastOutSlowInEasing)
+
+private const val PredictiveBackDurationMillis = 300
+private const val FadeThroughThreshold = 0.35f
+private const val ExitFadeDurationMillis = (PredictiveBackDurationMillis * FadeThroughThreshold).toInt()
+private val PredictiveBackEasing = CubicBezierEasing(0.1f, 0.1f, 0f, 1f)
+
+private val PredictiveBackScaleSpec: FiniteAnimationSpec<Float> =
+    tween(durationMillis = PredictiveBackDurationMillis, easing = PredictiveBackEasing)
+
+private val PredictiveBackExitFadeSpec: FiniteAnimationSpec<Float> =
+    tween(durationMillis = ExitFadeDurationMillis, easing = PredictiveBackEasing)
+
+private val PredictiveBackEnterFadeSpec: FiniteAnimationSpec<Float> =
+    tween(
+        durationMillis = PredictiveBackDurationMillis - ExitFadeDurationMillis,
+        delayMillis = ExitFadeDurationMillis,
+        easing = PredictiveBackEasing,
+    )
+
+private fun fullScreenPredictivePopEnter(): EnterTransition =
+    scaleIn(
+        animationSpec = PredictiveBackScaleSpec,
+        initialScale = 1.1f,
+    ) + fadeIn(animationSpec = PredictiveBackEnterFadeSpec)
+
+private fun fullScreenPredictivePopExit(): ExitTransition =
+    scaleOut(
+        animationSpec = PredictiveBackScaleSpec,
+        targetScale = 0.9f,
+    ) + fadeOut(animationSpec = PredictiveBackExitFadeSpec)
 
 private fun viewerRoute(path: String, title: String, readOnly: Boolean): String =
     "viewer?path=${Uri.encode(path)}&title=${Uri.encode(title)}&readOnly=$readOnly"
@@ -112,7 +152,7 @@ private fun remoteRoute(id: Long, path: String = "", label: String = "", openFil
 fun NodeFsApp(container: AppContainer) {
     val settings by container.settingsStore.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
 
-    NodeFsTheme(themeMode = settings.themeMode, dynamicColor = settings.dynamicColor) {
+    NodeFsTheme(themeMode = settings.themeMode, dynamicColor = settings.dynamicColor, materialYouStyle = settings.materialYouStyle) {
         val navController = rememberNavController()
         val snackbarHostState = remember { SnackbarHostState() }
         val scope = rememberCoroutineScope()
@@ -230,10 +270,10 @@ fun NodeFsApp(container: AppContainer) {
                             icon = {
                                 Icon(
                                     painter = painterResource(if (currentRoute == ROUTE_BROWSE) R.drawable.ic_folder else R.drawable.ic_folder),
-                                    contentDescription = "Browse",
+                                    contentDescription = stringResource(R.string.nav_browse),
                                 )
                             },
-                            label = { Text("Browse") },
+                            label = { Text(stringResource(R.string.nav_browse)) },
                         )
                         NavigationBarItem(
                             selected = currentRoute == ROUTE_QUEUE,
@@ -246,22 +286,22 @@ fun NodeFsApp(container: AppContainer) {
                                         }
                                     },
                                 ) {
-                                    Icon(painter = painterResource(R.drawable.ic_queue), contentDescription = "Queue")
+                                    Icon(painter = painterResource(R.drawable.ic_queue), contentDescription = stringResource(R.string.nav_queue))
                                 }
                             },
-                            label = { Text("Queue") },
+                            label = { Text(stringResource(R.string.nav_queue)) },
                         )
                         NavigationBarItem(
                             selected = currentRoute == ROUTE_NETWORK,
                             onClick = { navigateRoot(ROUTE_NETWORK) },
-                            icon = { Icon(painter = painterResource(R.drawable.ic_cloud), contentDescription = "Connections") },
-                            label = { Text("Network") },
+                            icon = { Icon(painter = painterResource(R.drawable.ic_cloud), contentDescription = stringResource(R.string.title_connections)) },
+                            label = { Text(stringResource(R.string.nav_network)) },
                         )
                         NavigationBarItem(
                             selected = currentRoute == ROUTE_PINS,
                             onClick = { navigateRoot(ROUTE_PINS) },
-                            icon = { Icon(painter = painterResource(R.drawable.ic_bookmark), contentDescription = "Pinned") },
-                            label = { Text("Pinned") },
+                            icon = { Icon(painter = painterResource(R.drawable.ic_bookmark), contentDescription = stringResource(R.string.nav_pinned)) },
+                            label = { Text(stringResource(R.string.nav_pinned)) },
                         )
                     }
                 }
@@ -277,72 +317,56 @@ fun NodeFsApp(container: AppContainer) {
                     .then(if (isDetailRoute) Modifier.navigationBarsPadding() else Modifier),
                 enterTransition = {
                     slideInHorizontally(
-                        animationSpec = PageSlideSpec,
+                        animationSpec = ForwardSlideSpec,
                         initialOffsetX = { fullWidth -> (fullWidth * slideDirection).toInt() },
                     )
                 },
                 exitTransition = {
                     slideOutHorizontally(
-                        animationSpec = PageSlideSpec,
-                        targetOffsetX = { fullWidth -> (-fullWidth * slideDirection / 4f).toInt() },
+                        animationSpec = ForwardSlideSpec,
+                        targetOffsetX = { fullWidth -> (-fullWidth * slideDirection).toInt() },
                     )
                 },
-                popEnterTransition = {
-                    slideInHorizontally(
-                        animationSpec = PageSlideSpec,
-                        initialOffsetX = { fullWidth -> (-fullWidth * slideDirection / 4f).toInt() },
-                    )
-                },
-                popExitTransition = {
-                    slideOutHorizontally(
-                        animationSpec = PageSlideSpec,
-                        targetOffsetX = { fullWidth -> (fullWidth * slideDirection).toInt() },
-                    )
-                },
-                predictivePopEnterTransition = {
-                    slideInHorizontally(
-                        animationSpec = PageSlideSpec,
-                        initialOffsetX = { fullWidth -> (-fullWidth * slideDirection / 4f).toInt() },
-                    )
-                },
-                predictivePopExitTransition = {
-                    slideOutHorizontally(
-                        animationSpec = PageSlideSpec,
-                        targetOffsetX = { fullWidth -> (fullWidth * slideDirection).toInt() },
-                    )
-                },
+                popEnterTransition = { fullScreenPredictivePopEnter() },
+                popExitTransition = { fullScreenPredictivePopExit() },
+                predictivePopEnterTransition = { fullScreenPredictivePopEnter() },
+                predictivePopExitTransition = { fullScreenPredictivePopExit() },
             ) {
                 composable(ROUTE_BROWSE) {
-                    BrowseScreen(
-                        viewModel = browseViewModel,
-                        container = container,
-                        onOpenArchive = { path -> navController.navigate(archiveRoute(path, File(path).name)) },
-                        onOpenViewer = { path, readOnly -> navController.navigate(viewerRoute(path, "", readOnly)) },
-                        onOpenEditor = { path -> navController.navigate(editorRoute(path)) },
-                        onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
-                        onOpenPinned = { navigateRoot(ROUTE_PINS) },
-                        onOpenBookmark = ::openBookmark,
-                        onOpenRemote = { connection -> navController.navigate(remoteRoute(connection.id)) },
-                    )
+                    RouteSurface {
+                        BrowseScreen(
+                            viewModel = browseViewModel,
+                            container = container,
+                            onOpenArchive = { path -> navController.navigate(archiveRoute(path, File(path).name)) },
+                            onOpenViewer = { path, readOnly -> navController.navigate(viewerRoute(path, "", readOnly)) },
+                            onOpenEditor = { path -> navController.navigate(editorRoute(path)) },
+                            onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
+                            onOpenPinned = { navigateRoot(ROUTE_PINS) },
+                            onOpenBookmark = ::openBookmark,
+                            onOpenRemote = { connection -> navController.navigate(remoteRoute(connection.id)) },
+                        )
+                    }
                 }
 
                 composable(ROUTE_QUEUE) {
-                    QueueScreen(viewModel = queueViewModel)
+                    RouteSurface { QueueScreen(viewModel = queueViewModel) }
                 }
 
                 composable(ROUTE_NETWORK) {
-                    NetworkScreen(
-                        viewModel = networkViewModel,
-                        onOpenConnection = { connection -> navController.navigate(remoteRoute(connection.id)) },
-                    )
+                    RouteSurface {
+                        NetworkScreen(
+                            viewModel = networkViewModel,
+                            onOpenConnection = { connection -> navController.navigate(remoteRoute(connection.id)) },
+                        )
+                    }
                 }
 
                 composable(ROUTE_PINS) {
-                    PinsScreen(viewModel = pinsViewModel, onOpenBookmark = ::openBookmark)
+                    RouteSurface { PinsScreen(viewModel = pinsViewModel, onOpenBookmark = ::openBookmark) }
                 }
 
                 composable(ROUTE_SETTINGS) {
-                    SettingsScreen(container = container, onBack = { navController.popBackStack() })
+                    RouteSurface { SettingsScreen(container = container, onBack = { navController.popBackStack() }) }
                 }
 
                 composable(
@@ -357,16 +381,18 @@ fun NodeFsApp(container: AppContainer) {
                     val remoteViewModel: RemoteBrowserViewModel = viewModel(
                         factory = viewModelFactory { initializer { RemoteBrowserViewModel(container, createSavedStateHandle()) } },
                     )
-                    RemoteBrowserScreen(
-                        viewModel = remoteViewModel,
-                        onBack = { navController.popBackStack() },
-                        onOpenViewer = { path, title ->
-                            navController.navigate(viewerRoute(path, title, readOnly = true))
-                        },
-                        onOpenArchive = { path, title ->
-                            navController.navigate(archiveRoute(path, title))
-                        },
-                    )
+                    RouteSurface {
+                        RemoteBrowserScreen(
+                            viewModel = remoteViewModel,
+                            onBack = { navController.popBackStack() },
+                            onOpenViewer = { path, title ->
+                                navController.navigate(viewerRoute(path, title, readOnly = true))
+                            },
+                            onOpenArchive = { path, title ->
+                                navController.navigate(archiveRoute(path, title))
+                            },
+                        )
+                    }
                 }
 
                 composable(
@@ -380,14 +406,16 @@ fun NodeFsApp(container: AppContainer) {
                     val path = entry.arguments?.getString("path").orEmpty()
                     val title = entry.arguments?.getString("title").orEmpty()
                     val readOnly = entry.arguments?.getBoolean("readOnly") ?: false
-                    ViewerScreen(
-                        path = path,
-                        title = title,
-                        readOnly = readOnly,
-                        container = container,
-                        onBack = { navController.popBackStack() },
-                        onEdit = { editPath -> navController.navigate(editorRoute(editPath)) },
-                    )
+                    RouteSurface {
+                        ViewerScreen(
+                            path = path,
+                            title = title,
+                            readOnly = readOnly,
+                            container = container,
+                            onBack = { navController.popBackStack() },
+                            onEdit = { editPath -> navController.navigate(editorRoute(editPath)) },
+                        )
+                    }
                 }
 
                 composable(
@@ -397,11 +425,13 @@ fun NodeFsApp(container: AppContainer) {
                     val editorViewModel: EditorViewModel = viewModel(
                         factory = viewModelFactory { initializer { EditorViewModel(container, createSavedStateHandle()) } },
                     )
-                    EditorScreen(
-                        viewModel = editorViewModel,
-                        onBack = { navController.popBackStack() },
-                        onMessage = container.messages::show,
-                    )
+                    RouteSurface {
+                        EditorScreen(
+                            viewModel = editorViewModel,
+                            onBack = { navController.popBackStack() },
+                            onMessage = container.messages::show,
+                        )
+                    }
                 }
 
                 composable(
@@ -414,16 +444,30 @@ fun NodeFsApp(container: AppContainer) {
                     val archiveViewModel: ArchiveBrowserViewModel = viewModel(
                         factory = viewModelFactory { initializer { ArchiveBrowserViewModel(container, createSavedStateHandle()) } },
                     )
-                    ArchiveBrowserScreen(
-                        viewModel = archiveViewModel,
-                        container = container,
-                        onBack = { navController.popBackStack() },
-                        onOpenPreview = { path, title ->
-                            navController.navigate(viewerRoute(path, title, readOnly = true))
-                        },
-                    )
+                    RouteSurface {
+                        ArchiveBrowserScreen(
+                            viewModel = archiveViewModel,
+                            container = container,
+                            onBack = { navController.popBackStack() },
+                            onOpenPreview = { path, title ->
+                                navController.navigate(viewerRoute(path, title, readOnly = true))
+                            },
+                        )
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun RouteSurface(content: @Composable () -> Unit) {
+    // Opaque surface so forward slides and predictive-back previews never expose window background.
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surface),
+    ) {
+        content()
     }
 }

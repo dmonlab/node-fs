@@ -58,6 +58,13 @@ enum class TimestampFormat(val label: String) {
     DATE_ONLY("Date only"),
 }
 
+enum class MaterialYouStyle(val label: String) {
+    SYSTEM("System default"),
+    TONAL_SPOT("Tonal spot"),
+    VIBRANT("Vibrant"),
+    EXPRESSIVE("Expressive"),
+}
+
 enum class RefreshControls(val label: String) {
     BOTH("Both"),
     PULL_ONLY("Pull only"),
@@ -67,6 +74,7 @@ enum class RefreshControls(val label: String) {
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColor: Boolean = true,
+    val materialYouStyle: MaterialYouStyle = MaterialYouStyle.SYSTEM,
     val viewMode: ViewMode = ViewMode.LIST,
     val sortOrder: SortOrder = SortOrder(),
     val timestampFormat: TimestampFormat = TimestampFormat.DATE_ONLY,
