@@ -4,6 +4,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.dmonlab.nodefs.AppContainer
+import com.dmonlab.nodefs.data.LineEnding
+import com.dmonlab.nodefs.data.TextEditing
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -21,8 +23,17 @@ data class EditorUiState(
     val loading: Boolean = true,
     val loadError: String? = null,
     val saving: Boolean = false,
+    val lineEnding: LineEnding = LineEnding.LF,
+    val originalLineEnding: LineEnding = LineEnding.LF,
+    val wrapLines: Boolean = true,
+    val findQuery: String = "",
+    val replaceQuery: String = "",
+    val matchCase: Boolean = false,
+    val matches: List<TextEditing.Match> = emptyList(),
+    val matchIndex: Int = 0,
 ) {
-    val dirty: Boolean get() = !loading && loadError == null && text != originalText
+    val dirty: Boolean
+        get() = !loading && loadError == null && (text != originalText || lineEnding != originalLineEnding)
     val lineCount: Int get() = text.count { it == '\n' } + 1
     val charCount: Int get() = text.length
 }
@@ -48,8 +59,18 @@ class EditorViewModel(
     init {
         viewModelScope.launch {
             runCatching { local.readText(path) }
-                .onSuccess { text ->
-                    _state.update { it.copy(text = text, originalText = text, loading = false) }
+                .onSuccess { raw ->
+                    val normalized = TextEditing.normalizeLineEndings(raw)
+                    val ending = TextEditing.detectLineEnding(raw)
+                    _state.update {
+                        it.copy(
+                            text = normalized,
+                            originalText = normalized,
+                            lineEnding = ending,
+                            originalLineEnding = ending,
+                            loading = false,
+                        )
+                    }
                 }
                 .onFailure { error ->
                     _state.update { it.copy(loading = false, loadError = error.message ?: "Couldn't open this file.") }
@@ -59,11 +80,73 @@ class EditorViewModel(
     }
 
     fun onTextChange(value: String) {
-        _state.update { it.copy(text = value) }
+        _state.update { withMatches(it.copy(text = value)) }
     }
 
     fun revert() {
-        _state.update { it.copy(text = it.originalText) }
+        _state.update { withMatches(it.copy(text = it.originalText, lineEnding = it.originalLineEnding)) }
+    }
+
+    fun setLineEnding(ending: LineEnding) {
+        _state.update { it.copy(lineEnding = ending) }
+    }
+
+    fun toggleWrapLines() {
+        _state.update { it.copy(wrapLines = !it.wrapLines) }
+    }
+
+    fun onFindQueryChange(value: String) {
+        _state.update { withMatches(it.copy(findQuery = value, matchIndex = 0)) }
+    }
+
+    fun onReplaceQueryChange(value: String) {
+        _state.update { it.copy(replaceQuery = value) }
+    }
+
+    fun toggleMatchCase() {
+        _state.update { withMatches(it.copy(matchCase = !it.matchCase, matchIndex = 0)) }
+    }
+
+    fun nextMatch() {
+        _state.update { current ->
+            if (current.matches.isEmpty()) current
+            else current.copy(matchIndex = (current.matchIndex + 1) % current.matches.size)
+        }
+    }
+
+    fun previousMatch() {
+        _state.update { current ->
+            if (current.matches.isEmpty()) current
+            else current.copy(matchIndex = (current.matchIndex - 1 + current.matches.size) % current.matches.size)
+        }
+    }
+
+    fun replaceCurrent() {
+        val current = _state.value
+        val match = current.matches.getOrNull(current.matchIndex) ?: return
+        val updated = TextEditing.replaceRange(current.text, match, current.replaceQuery)
+        _state.update { withMatches(it.copy(text = updated)) }
+    }
+
+    fun replaceAll() {
+        val current = _state.value
+        if (current.findQuery.isEmpty()) return
+        val (updated, count) = TextEditing.replaceAll(
+            text = current.text,
+            query = current.findQuery,
+            replacement = current.replaceQuery,
+            matchCase = current.matchCase,
+        )
+        if (count == 0) {
+            _events.tryEmit(EditorEvent.Message("No matches to replace"))
+            return
+        }
+        _state.update { withMatches(it.copy(text = updated, matchIndex = 0)) }
+        _events.tryEmit(EditorEvent.Message("Replaced $count occurrence${if (count == 1) "" else "s"}"))
+    }
+
+    fun clearFind() {
+        _state.update { withMatches(it.copy(findQuery = "", matchIndex = 0)) }
     }
 
     fun save() {
@@ -75,12 +158,13 @@ class EditorViewModel(
         }
         _state.update { it.copy(saving = true) }
         viewModelScope.launch {
-            runCatching { local.saveText(current.path, current.text) }
+            runCatching { local.saveText(current.path, TextEditing.applyLineEnding(current.text, current.lineEnding)) }
                 .onSuccess { saved ->
                     _state.update {
                         it.copy(
                             saving = false,
                             originalText = current.text,
+                            originalLineEnding = current.lineEnding,
                             path = saved.absolutePath,
                         )
                     }
@@ -91,5 +175,11 @@ class EditorViewModel(
                     _events.tryEmit(EditorEvent.Message(error.message ?: "Couldn't save the file."))
                 }
         }
+    }
+
+    private fun withMatches(state: EditorUiState): EditorUiState {
+        val matches = TextEditing.findMatches(state.text, state.findQuery, state.matchCase)
+        val index = if (matches.isEmpty()) 0 else state.matchIndex.coerceIn(0, matches.lastIndex)
+        return state.copy(matches = matches, matchIndex = index)
     }
 }

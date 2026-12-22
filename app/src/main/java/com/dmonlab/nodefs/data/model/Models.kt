@@ -209,6 +209,16 @@ data class ApkInfo(
     val targetSdk: Int,
     val permissions: List<String>,
     val sizeBytes: Long,
+    val signatures: List<ApkSignatureInfo> = emptyList(),
+)
+
+data class ApkSignatureInfo(
+    val scheme: String,
+    val subject: String = "",
+    val issuer: String = "",
+    val sha256: String = "",
+    val validFrom: Long = 0L,
+    val validTo: Long = 0L,
 )
 
 data class RemoteCrumb(

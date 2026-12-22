@@ -51,6 +51,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -207,7 +209,7 @@ fun NewFileDialog(
 fun CompressDialog(
     entries: List<FileEntry>,
     destinationDir: String,
-    onConfirm: (archiveName: String, format: ArchiveFormat) -> Unit,
+    onConfirm: (archiveName: String, format: ArchiveFormat, password: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val suggestedBase = when {
@@ -217,6 +219,7 @@ fun CompressDialog(
     }
     var format by remember { mutableStateOf(ArchiveFormat.ZIP) }
     var archiveName by remember { mutableStateOf("$suggestedBase.zip") }
+    var password by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     fun selectFormat(next: ArchiveFormat) {
         format = next
@@ -230,7 +233,7 @@ fun CompressDialog(
             trimmed.contains('/') || trimmed.contains('\\') -> "Names can't contain slashes."
             else -> null
         }
-        if (message != null) error = message else onConfirm(trimmed, format)
+        if (message != null) error = message else onConfirm(trimmed, format, if (format == ArchiveFormat.SEVEN_Z) password else "")
     }
     NodeFsTray(
         title = "Compress to archive",
@@ -282,6 +285,20 @@ fun CompressDialog(
                 keyboardActions = KeyboardActions(onDone = { submit() }),
                 modifier = Modifier.fillMaxWidth(),
             )
+            if (format == ArchiveFormat.SEVEN_Z) {
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("Password (optional)") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { submit() }),
+                    supportingText = { Text("Encrypts the 7z archive. Leave blank for an ordinary archive.") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -577,6 +594,71 @@ fun FolderPickerSheet(
                     onClick = { onConfirm(currentPath) },
                     enabled = !loading && error == null,
                 ) { Text(confirmLabel) }
+            }
+        }
+    }
+}
+
+
+@Composable
+fun PasswordInputDialog(
+    title: String,
+    subtitle: String? = null,
+    confirmLabel: String,
+    requireConfirmation: Boolean = false,
+    initialError: String? = null,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var password by remember { mutableStateOf("") }
+    var confirmation by remember { mutableStateOf("") }
+    var error by remember(initialError) { mutableStateOf(initialError) }
+    fun submit() {
+        when {
+            password.isEmpty() -> error = "Enter a password."
+            requireConfirmation && password != confirmation -> error = "Passwords don't match."
+            else -> onConfirm(password)
+        }
+    }
+    NodeFsTray(
+        title = title,
+        subtitle = subtitle,
+        leadingIcon = R.drawable.ic_lock,
+        onDismissRequest = onDismiss,
+        actions = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+            Button(onClick = { submit() }) { Text(confirmLabel) }
+        },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedTextField(
+                value = password,
+                onValueChange = { password = it; error = null },
+                label = { Text("Password") },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Password,
+                    imeAction = if (requireConfirmation) ImeAction.Next else ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(onDone = { if (!requireConfirmation) submit() }),
+                isError = error != null,
+                supportingText = { if (error != null) Text(error.orEmpty()) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (requireConfirmation) {
+                OutlinedTextField(
+                    value = confirmation,
+                    onValueChange = { confirmation = it; error = null },
+                    label = { Text("Confirm password") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { submit() }),
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
     }

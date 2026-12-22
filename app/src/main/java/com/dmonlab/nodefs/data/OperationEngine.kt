@@ -147,7 +147,7 @@ class OperationEngine(
         val parent = destination.parentFile ?: throw IOException("Invalid archive destination.")
         val target = resolveTarget(destination, policy, "${destination.name} already exists here.")
             ?: return EngineOutcome.Skipped("Skipped ${destination.name}")
-        archiveManager.create(sources, target, format)
+        archiveManager.create(sources, target, format, operation.archivePassword.ifBlank { null })
         return EngineOutcome.Success("Created ${target.name}", target.absolutePath)
     }
 
@@ -165,7 +165,8 @@ class OperationEngine(
             ) ?: return EngineOutcome.Skipped("Skipped ${archive.name}")
         }
 
-        val conflicts = if (destinationDir.isDirectory) archiveManager.conflictingEntries(archive, destinationDir) else emptyList()
+        val password = operation.archivePassword.ifBlank { null }
+        val conflicts = if (destinationDir.isDirectory) archiveManager.conflictingEntries(archive, destinationDir, password) else emptyList()
         if (conflicts.isNotEmpty()) {
             when (policy) {
                 null -> {
@@ -181,7 +182,7 @@ class OperationEngine(
             }
         }
 
-        archiveManager.extractAll(archive, destinationDir, overwrite = policy == ConflictPolicy.OVERWRITE)
+        archiveManager.extractAll(archive, destinationDir, overwrite = policy == ConflictPolicy.OVERWRITE, password = password)
         return EngineOutcome.Success(
             "Extracted ${archive.name} to ${destinationDir.name.ifEmpty { destinationDir.absolutePath }}",
             destinationDir.absolutePath,

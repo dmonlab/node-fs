@@ -4,7 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.dmonlab.nodefs.AppContainer
 import com.dmonlab.nodefs.data.ArchiveFormat
+import com.dmonlab.nodefs.data.FileCipher
 import com.dmonlab.nodefs.data.FileClassifier
+import com.dmonlab.nodefs.data.FileOps
 import com.dmonlab.nodefs.data.FileTemplates
 import com.dmonlab.nodefs.data.filterAndSortEntries
 import com.dmonlab.nodefs.data.searchEntries
@@ -42,6 +44,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 
 sealed interface BrowseEvent {
     data class OpenViewer(val path: String) : BrowseEvent
@@ -813,7 +816,13 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    fun stageCompress(entries: List<FileEntry>, rawArchiveName: String, format: ArchiveFormat, destinationDir: String) {
+    fun stageCompress(
+        entries: List<FileEntry>,
+        rawArchiveName: String,
+        format: ArchiveFormat,
+        destinationDir: String,
+        password: String = "",
+    ) {
         if (entries.isEmpty()) return
         val archiveName = ArchiveFormat.withFormatExtension(rawArchiveName, format)
         val target = File(destinationDir, archiveName).absolutePath
@@ -824,12 +833,81 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
                     sources = entries.map { it.path },
                     destinationPath = target,
                     archiveFormat = format,
+                    archivePassword = password.takeIf { format == ArchiveFormat.SEVEN_Z && it.isNotEmpty() },
                 )
             }.onSuccess {
                 container.messages.show("Staged compress to $archiveName · review in Queue")
                 clearSelection()
             }.onFailure { container.messages.show(friendlyError(it)) }
         }
+    }
+
+    // ---- Direct encryption ------------------------------------------------------------------
+
+    fun encryptEntries(entries: List<FileEntry>, password: String) {
+        val files = entries.filter { !it.isDirectory }
+        if (files.isEmpty()) {
+            container.messages.show("Only files can be encrypted.")
+            return
+        }
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    files.map { entry ->
+                        val source = File(entry.path)
+                        if (!source.isFile) throw IOException("${entry.name} no longer exists.")
+                        if (FileCipher.isEncrypted(source)) throw IOException("${source.name} is already encrypted.")
+                        val parent = source.parentFile ?: throw IOException("Can't encrypt ${source.name} here.")
+                        val target = FileOps.uniqueDestination(parent, FileCipher.encryptedName(source.name), isDirectory = false)
+                        FileCipher.encrypt(source, target, password.toCharArray())
+                        target
+                    }
+                }
+            }.onSuccess { targets ->
+                local.scanMedia(targets.map { it.absolutePath })
+                container.messages.show(
+                    if (targets.size == 1) "Encrypted to ${targets[0].name}" else "Encrypted ${targets.size} files to .${FileCipher.EXTENSION} copies",
+                )
+                refreshAfterDirectChange()
+                clearSelection()
+            }.onFailure { container.messages.show(friendlyError(it)) }
+        }
+    }
+
+    fun decryptEntries(entries: List<FileEntry>, password: String) {
+        val files = entries.filter { !it.isDirectory }
+        if (files.isEmpty()) {
+            container.messages.show("Only encrypted files can be decrypted.")
+            return
+        }
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    files.map { entry ->
+                        val source = File(entry.path)
+                        if (!source.isFile) throw IOException("${entry.name} no longer exists.")
+                        if (!FileCipher.isEncrypted(source)) throw IOException("${source.name} isn't a Node FS encrypted file.")
+                        val parent = source.parentFile ?: throw IOException("Can't decrypt ${source.name} here.")
+                        val target = FileOps.uniqueDestination(parent, FileCipher.decryptedName(source.name), isDirectory = false)
+                        FileCipher.decrypt(source, target, password.toCharArray())
+                        target
+                    }
+                }
+            }.onSuccess { targets ->
+                local.scanMedia(targets.map { it.absolutePath })
+                container.messages.show(
+                    if (targets.size == 1) "Decrypted to ${targets[0].name}" else "Decrypted ${targets.size} files",
+                )
+                refreshAfterDirectChange()
+                clearSelection()
+            }.onFailure { container.messages.show(friendlyError(it)) }
+        }
+    }
+
+    private fun refreshAfterDirectChange() {
+        val place = _state.value.currentPlace
+        if (place is BrowsePlace.Home) loadCategorySummary(force = true)
+        else launchLoad(place, resetFilter = false, forceCategory = true)
     }
 
     // ---- Pins -------------------------------------------------------------------------------

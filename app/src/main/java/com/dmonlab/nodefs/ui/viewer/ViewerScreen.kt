@@ -60,6 +60,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,8 +86,11 @@ import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
 import com.dmonlab.nodefs.AppContainer
 import com.dmonlab.nodefs.R
+import com.dmonlab.nodefs.data.AudioMetadata
+import com.dmonlab.nodefs.data.AudioMetadataStore
 import com.dmonlab.nodefs.data.FileClassifier
 import com.dmonlab.nodefs.data.FileFormats
+import com.dmonlab.nodefs.data.ImageFormatSupport
 import com.dmonlab.nodefs.data.model.FileKind
 import com.dmonlab.nodefs.ui.components.BackIconButton
 import com.dmonlab.nodefs.ui.components.NodeFsIconTile
@@ -94,6 +98,7 @@ import com.dmonlab.nodefs.ui.components.fileIconRes
 import com.dmonlab.nodefs.ui.components.kindTint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
@@ -178,13 +183,22 @@ fun ViewerScreen(
                     onShare = null,
                 )
 
+                kind == FileKind.IMAGE && ImageFormatSupport.usesCustomDecoder(displayName) ->
+                    CustomImagePreview(file = file, displayName = displayName)
+
                 kind == FileKind.IMAGE -> ZoomableImageFile(file = file, displayName = displayName)
 
                 kind == FileKind.PDF -> PdfPreview(file = file)
 
                 kind == FileKind.VIDEO -> VideoPreview(file = file)
 
-                kind == FileKind.AUDIO -> AudioPreview(file = file, displayName = displayName)
+                kind == FileKind.AUDIO -> AudioPreview(file = file, displayName = displayName, onMessage = container.messages::show)
+
+                kind == FileKind.DOCUMENT && FileClassifier.isEpub(displayName) -> EpubPreview(file = file)
+
+                kind == FileKind.DOCUMENT && FileClassifier.isFont(displayName) -> FontPreview(file = file, displayName = displayName)
+
+                kind == FileKind.TEXT && FileClassifier.isHtmlDocument(displayName) -> HtmlPreview(file = file)
 
                 kind == FileKind.TEXT -> TextPreview(file = file, displayName = displayName)
 
@@ -192,7 +206,7 @@ fun ViewerScreen(
                     kind = kind,
                     title = if (kind == FileKind.ARCHIVE) "Open this archive from Browse" else "No built-in preview for this format",
                     message = if (kind == FileKind.ARCHIVE) {
-                        "Node FS can browse and extract ZIP, TAR, TAR.GZ and 7z archives. Go back to Browse and tap the archive to open its contents."
+                        "Node FS can browse and extract ZIP, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST and 7z archives. Go back to Browse and tap the archive to open its contents."
                     } else {
                         "${FileClassifier.formatLabel(displayName, kind)} files can't be previewed inside Node FS yet. Open this file with another app or share it."
                     },
@@ -207,7 +221,7 @@ fun ViewerScreen(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun NoPreview(
+internal fun NoPreview(
     kind: FileKind,
     title: String,
     message: String,
@@ -269,7 +283,7 @@ private fun NoPreview(
 }
 
 @Composable
-private fun ZoomableBox(
+internal fun ZoomableBox(
     modifier: Modifier = Modifier,
     content: @Composable (Modifier) -> Unit,
 ) {
@@ -546,14 +560,23 @@ private fun VideoPreview(file: File) {
 // ---- Audio -----------------------------------------------------------------------------------
 
 @Composable
-private fun AudioPreview(file: File, displayName: String) {
+private fun AudioPreview(file: File, displayName: String, onMessage: (String) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     var prepared by remember(file.path) { mutableStateOf(false) }
     var isPlaying by remember(file.path) { mutableStateOf(false) }
     var duration by remember(file.path) { mutableIntStateOf(0) }
     var position by remember(file.path) { mutableIntStateOf(0) }
     var error by remember(file.path) { mutableStateOf<String?>(null) }
+    var metadata by remember(file.path) { mutableStateOf<AudioMetadata?>(null) }
+    var showTagEditor by remember(file.path) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val player = remember(file.path) { MediaPlayer() }
+
+    LaunchedEffect(file.path, file.lastModified()) {
+        metadata = withContext(Dispatchers.IO) {
+            runCatching { AudioMetadataStore.read(file) }.getOrNull()
+        }
+    }
 
     DisposableEffect(file.path) {
         runCatching {
@@ -622,8 +645,9 @@ private fun AudioPreview(file: File, displayName: String) {
             shape = RoundedCornerShape(36.dp),
         )
         Spacer(Modifier.height(22.dp))
+        val tags = metadata
         Text(
-            text = displayName,
+            text = tags?.title?.takeIf { it.isNotBlank() } ?: displayName,
             style = MaterialTheme.typography.titleLarge,
             textAlign = TextAlign.Center,
             maxLines = 2,
@@ -631,9 +655,15 @@ private fun AudioPreview(file: File, displayName: String) {
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            text = "${FileClassifier.formatLabel(displayName)} · ${FileFormats.formatSize(file.length())}",
+            text = buildString {
+                append(FileClassifier.formatLabel(displayName)).append(" · ").append(FileFormats.formatSize(file.length()))
+                tags?.artist?.takeIf { it.isNotBlank() }?.let { append(" · ").append(it) }
+            },
             style = MaterialTheme.typography.bodySmall,
             color = scheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(28.dp))
         Slider(
@@ -715,6 +745,96 @@ private fun AudioPreview(file: File, displayName: String) {
                 Icon(painter = painterResource(R.drawable.ic_skip_next), contentDescription = "Forward 10 seconds")
             }
         }
+        Spacer(Modifier.height(22.dp))
+        AudioMetadataCard(
+            metadata = metadata,
+            editable = AudioMetadataStore.supportsEditing(displayName),
+            onEdit = { showTagEditor = true },
+        )
+    }
+
+    if (showTagEditor) {
+        val tags = metadata ?: AudioMetadata()
+        AudioTagDialog(
+            fileName = file.name,
+            metadata = tags,
+            onDismiss = { showTagEditor = false },
+            onSave = { updated ->
+                scope.launch {
+                    runCatching { withContext(Dispatchers.IO) { AudioMetadataStore.write(file, updated) } }
+                        .onSuccess {
+                            metadata = updated
+                            showTagEditor = false
+                            onMessage("Saved tags for ${file.name}")
+                        }
+                        .onFailure { onMessage(it.message ?: "Couldn't save audio tags.") }
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun AudioMetadataCard(metadata: AudioMetadata?, editable: Boolean, onEdit: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = metadata?.codec?.takeIf { it.isNotBlank() }?.let { "Tags · $it" } ?: "Tags",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            val rows = listOfNotNull(
+                metadata?.title?.takeIf { it.isNotBlank() }?.let { "Title" to it },
+                metadata?.artist?.takeIf { it.isNotBlank() }?.let { "Artist" to it },
+                metadata?.album?.takeIf { it.isNotBlank() }?.let { "Album" to it },
+                metadata?.track?.takeIf { it.isNotBlank() }?.let { "Track" to it },
+                metadata?.year?.takeIf { it.isNotBlank() }?.let { "Year" to it },
+                metadata?.genre?.takeIf { it.isNotBlank() }?.let { "Genre" to it },
+            )
+            if (rows.isEmpty()) {
+                Text(
+                    text = "No embedded title, artist or album tags.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                rows.forEach { (label, value) ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.width(64.dp),
+                        )
+                        Text(
+                            text = value,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            if (editable) {
+                Spacer(Modifier.height(4.dp))
+                FilledTonalButton(onClick = onEdit, modifier = Modifier.fillMaxWidth()) {
+                    Icon(painter = painterResource(R.drawable.ic_edit), contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Edit tags")
+                }
+            }
+        }
     }
 }
 
@@ -727,7 +847,7 @@ private fun formatPlaybackTime(millis: Int): String {
 
 private sealed interface TextLoadState {
     data object Loading : TextLoadState
-    data class Loaded(val text: String) : TextLoadState
+    data class Loaded(val text: String, val truncated: Boolean, val totalBytes: Long) : TextLoadState
     data class Failed(val message: String) : TextLoadState
 }
 
@@ -739,11 +859,20 @@ private fun TextPreview(file: File, displayName: String) {
         state = withContext(Dispatchers.IO) {
             try {
                 when {
-                    file.length() > MAX_VIEWER_TEXT_BYTES -> TextLoadState.Failed(
-                        "This file is ${FileFormats.formatSize(file.length())}, which is too large to preview in memory. Open it with another app or edit a smaller file.",
-                    )
                     !file.canRead() -> TextLoadState.Failed("Node FS can't read this file. Check All files access in Settings.")
-                    else -> TextLoadState.Loaded(file.readText(Charsets.UTF_8))
+                    file.length() > MAX_VIEWER_TEXT_BYTES -> {
+                        val prefix = ByteArray(MAX_VIEWER_TEXT_BYTES.toInt())
+                        var read = 0
+                        file.inputStream().use { input ->
+                            while (read < prefix.size) {
+                                val count = input.read(prefix, read, prefix.size - read)
+                                if (count < 0) break
+                                read += count
+                            }
+                        }
+                        TextLoadState.Loaded(String(prefix, 0, read, Charsets.UTF_8), truncated = true, totalBytes = file.length())
+                    }
+                    else -> TextLoadState.Loaded(file.readText(Charsets.UTF_8), truncated = false, totalBytes = file.length())
                 }
             } catch (error: Throwable) {
                 TextLoadState.Failed(error.message ?: "Couldn't read this file as UTF-8 text.")
@@ -762,16 +891,36 @@ private fun TextPreview(file: File, displayName: String) {
         )
         is TextLoadState.Loaded -> {
             val extension = FileClassifier.extensionOf(displayName)
-            if (extension == "md" || extension == "markdown") {
-                MarkdownText(
-                    markdown = current.text,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp, vertical = 14.dp),
-                )
-            } else {
-                CodePreview(text = current.text, displayName = displayName)
+            Column(modifier = Modifier.fillMaxSize()) {
+                if (current.truncated) {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            text = "Showing the first ${FileFormats.formatSize(MAX_VIEWER_TEXT_BYTES)} of ${FileFormats.formatSize(current.totalBytes)}. Open with another app to view the whole file.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        )
+                    }
+                }
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    if (extension == "md" || extension == "markdown") {
+                        MarkdownText(
+                            markdown = current.text,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 20.dp, vertical = 14.dp),
+                        )
+                    } else {
+                        CodePreview(text = current.text, displayName = displayName)
+                    }
+                }
             }
         }
     }

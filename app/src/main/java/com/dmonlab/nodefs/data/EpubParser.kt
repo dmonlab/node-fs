@@ -35,7 +35,19 @@ object EpubParser {
             val chapters = chapterPaths.mapNotNull { path ->
                 val html = readText(zip, path) ?: return@mapNotNull null
                 val chapterTitle = Regex("""(?is)<h[1-3][^>]*>(.*?)</h[1-3]>""").find(html)?.groupValues?.get(1)?.let(::stripHtml)?.takeIf { it.isNotBlank() }
-                val text = extractText(html)
+                val rawText = extractText(html)
+                // The heading is already shown as the chapter title; don't repeat it as body text.
+                val deduped = if (chapterTitle != null) {
+                    val lines = rawText.split('\n')
+                    if (lines.firstOrNull()?.trim().equals(chapterTitle.trim(), ignoreCase = true)) {
+                        lines.drop(1).joinToString("\n")
+                    } else {
+                        rawText
+                    }
+                } else {
+                    rawText
+                }
+                val text = deduped.trim().ifBlank { rawText }
                 if (text.isBlank()) null else EpubChapter(chapterTitle ?: path.substringAfterLast('/'), text)
             }
             if (chapters.isEmpty()) throw IOException("This EPUB doesn't contain readable chapters.")

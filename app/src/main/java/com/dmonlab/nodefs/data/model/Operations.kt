@@ -35,6 +35,8 @@ data class PendingOperation(
     val destinationPath: String?,
     val newName: String?,
     val archiveFormat: String?,
+    /** Plaintext only in memory while an operation runs; persisted rows hold the encrypted form. */
+    val archivePassword: String = "",
     val conflictPolicy: ConflictPolicy?,
     val message: String?,
     val resultPath: String?,

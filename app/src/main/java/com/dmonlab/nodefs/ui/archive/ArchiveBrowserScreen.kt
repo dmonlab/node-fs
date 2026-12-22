@@ -62,12 +62,14 @@ import com.dmonlab.nodefs.data.model.TimestampFormat
 import com.dmonlab.nodefs.data.FileClassifier
 import com.dmonlab.nodefs.data.FileFormats
 import com.dmonlab.nodefs.data.FileOps
+import com.dmonlab.nodefs.data.model.ApkSignatureInfo
 import com.dmonlab.nodefs.ui.browse.ConfirmDialog
 import com.dmonlab.nodefs.ui.browse.TextInputDialog
 import com.dmonlab.nodefs.ui.components.NodeFsActionTray
 import com.dmonlab.nodefs.ui.components.NodeFsTray
 import com.dmonlab.nodefs.ui.components.TrayActionItem
 import com.dmonlab.nodefs.ui.browse.FolderPickerSheet
+import com.dmonlab.nodefs.ui.browse.PasswordInputDialog
 import com.dmonlab.nodefs.ui.components.BackIconButton
 import com.dmonlab.nodefs.ui.components.EmptyState
 import com.dmonlab.nodefs.ui.components.NodeFsIconTile
@@ -221,6 +223,17 @@ fun ArchiveBrowserScreen(
                 }
             }
         }
+    }
+
+    if (state.passwordPrompt) {
+        PasswordInputDialog(
+            title = "Archive password",
+            subtitle = "${state.displayName} is password-protected.",
+            confirmLabel = "Unlock archive",
+            initialError = state.passwordError,
+            onConfirm = { password -> viewModel.submitPassword(password) },
+            onDismiss = viewModel::dismissPasswordPrompt,
+        )
     }
 
     if (showDestinationPicker) {
@@ -388,6 +401,32 @@ private fun ArchiveSummaryCard(
                                 "Requests ${apkInfo.permissions.size} permission${if (apkInfo.permissions.size == 1) "" else "s"}: ${apkInfo.permissions.take(6).joinToString(", ") { it.substringAfterLast('.') }}${if (apkInfo.permissions.size > 6) "…" else ""}",
                                 style = MaterialTheme.typography.bodySmall,
                             )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = if (apkInfo.signatures.isEmpty()) "No APK signature found" else "Signing certificates",
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                        apkInfo.signatures.take(4).forEach { signature ->
+                            Text(
+                                text = "${signature.scheme} · ${signature.subject}",
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "SHA-256 ${signature.sha256}",
+                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (signature.validTo > 0L) {
+                                Text(
+                                    text = "Valid ${FileFormats.formatShortDate(signature.validFrom)} – ${FileFormats.formatShortDate(signature.validTo)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onPrimaryContainer.copy(alpha = 0.82f),
+                                )
+                            }
                         }
                     }
                 }

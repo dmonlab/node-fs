@@ -91,6 +91,7 @@ import coil.request.ImageRequest
 import com.dmonlab.nodefs.AppContainer
 import com.dmonlab.nodefs.R
 import com.dmonlab.nodefs.data.ArchiveFormat
+import com.dmonlab.nodefs.data.FileCipher
 import com.dmonlab.nodefs.data.FileClassifier
 import com.dmonlab.nodefs.data.FileFormats
 import com.dmonlab.nodefs.data.LocalFileRepository
@@ -134,6 +135,11 @@ private data class CompressRequest(
     val destinationDir: String,
 )
 
+private data class CipherRequest(
+    val entries: List<FileEntry>,
+    val decrypt: Boolean,
+)
+
 private data class FileActionHandlers(
     val onOpen: (FileEntry) -> Unit,
     val onEdit: (FileEntry) -> Unit,
@@ -144,6 +150,8 @@ private data class FileActionHandlers(
     val onRename: (FileEntry) -> Unit,
     val onDelete: (List<FileEntry>) -> Unit,
     val onCompress: (List<FileEntry>) -> Unit,
+    val onEncrypt: (List<FileEntry>) -> Unit,
+    val onDecrypt: (List<FileEntry>) -> Unit,
 )
 
 @Composable
@@ -211,6 +219,7 @@ fun BrowseScreen(
     var propertiesEntry by remember { mutableStateOf<FileEntry?>(null) }
     var renameEntry by remember { mutableStateOf<FileEntry?>(null) }
     var compressRequest by remember { mutableStateOf<CompressRequest?>(null) }
+    var cipherRequest by remember { mutableStateOf<CipherRequest?>(null) }
     var pickerRequest by remember { mutableStateOf<FolderPickerRequest?>(null) }
     var pendingDelete by remember { mutableStateOf<List<FileEntry>?>(null) }
     var pendingTrashDelete by remember { mutableStateOf<TrashItem?>(null) }
@@ -232,6 +241,8 @@ fun BrowseScreen(
             val destination = state.currentDirectoryPath ?: container.localRepository.downloadsDirectory().absolutePath
             compressRequest = CompressRequest(entries, destination)
         },
+        onEncrypt = { entries -> cipherRequest = CipherRequest(entries, decrypt = false) },
+        onDecrypt = { entries -> cipherRequest = CipherRequest(entries, decrypt = true) },
     )
 
     val startDirectory = state.currentDirectoryPath
@@ -348,11 +359,31 @@ fun BrowseScreen(
         CompressDialog(
             entries = request.entries,
             destinationDir = request.destinationDir,
-            onConfirm = { archiveName, format ->
-                viewModel.stageCompress(request.entries, archiveName, format, request.destinationDir)
+            onConfirm = { archiveName, format, password ->
+                viewModel.stageCompress(request.entries, archiveName, format, request.destinationDir, password)
                 compressRequest = null
             },
             onDismiss = { compressRequest = null },
+        )
+    }
+
+    cipherRequest?.let { request ->
+        val summary = if (request.entries.size == 1) request.entries.first().name else "${request.entries.size} files"
+        PasswordInputDialog(
+            title = if (request.decrypt) "Decrypt files" else "Encrypt files",
+            subtitle = if (request.decrypt) {
+                "$summary will be decrypted next to the encrypted file."
+            } else {
+                "$summary will be encrypted with AES-256-GCM. Original files stay in place."
+            },
+            confirmLabel = if (request.decrypt) "Decrypt" else "Encrypt",
+            requireConfirmation = !request.decrypt,
+            onConfirm = { password ->
+                if (request.decrypt) viewModel.decryptEntries(request.entries, password)
+                else viewModel.encryptEntries(request.entries, password)
+                cipherRequest = null
+            },
+            onDismiss = { cipherRequest = null },
         )
     }
 
@@ -1487,6 +1518,27 @@ private fun FileActionsMenu(
                 handlers.onCompress(listOf(entry))
             },
         )
+        if (!entry.isDirectory) {
+            if (FileCipher.isEncryptedName(entry.name)) {
+                TrayActionItem(
+                    label = "Decrypt…",
+                    icon = R.drawable.ic_lock,
+                    onClick = {
+                        onDismiss()
+                        handlers.onDecrypt(listOf(entry))
+                    },
+                )
+            } else {
+                TrayActionItem(
+                    label = "Encrypt…",
+                    icon = R.drawable.ic_lock,
+                    onClick = {
+                        onDismiss()
+                        handlers.onEncrypt(listOf(entry))
+                    },
+                )
+            }
+        }
         TrayActionItem(
             label = stringResource(R.string.action_delete) + "…",
             icon = R.drawable.ic_delete,
@@ -1539,6 +1591,13 @@ private fun SelectionActionBar(
             }
             SelectionAction(R.drawable.ic_delete, "Delete") { handlers.onDelete(selected) }
             SelectionAction(R.drawable.ic_archive, "Compress") { handlers.onCompress(selected) }
+            val files = selected.filter { !it.isDirectory }
+            if (files.isNotEmpty()) {
+                val allEncrypted = files.size == selected.size && files.all { FileCipher.isEncryptedName(it.name) }
+                SelectionAction(R.drawable.ic_lock, if (allEncrypted) "Decrypt" else "Encrypt") {
+                    if (allEncrypted) handlers.onDecrypt(files) else handlers.onEncrypt(files)
+                }
+            }
             if (single != null) {
                 val isPinned = single.key in state.pinnedKeys
                 SelectionAction(

@@ -42,6 +42,8 @@ class AppContainer(val app: Application) {
             trashDao = database.trashItemDao(),
             engine = operationEngine,
             mediaScan = { paths -> localRepository.scanMedia(paths) },
+            encryptSecret = { secretVault.encrypt(it) },
+            decryptSecret = { secretVault.decrypt(it) },
         )
     }
 

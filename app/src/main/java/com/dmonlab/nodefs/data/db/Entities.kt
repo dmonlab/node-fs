@@ -52,6 +52,8 @@ data class PendingOperationEntity(
     val newName: String? = null,
     val archiveFormat: String? = null,
     val conflictPolicy: String? = null,
+    /** Keystore-encrypted password for password-protected archive creation/extraction. */
+    val encryptedArchivePassword: String = "",
     val message: String? = null,
     val resultPath: String? = null,
     val attempts: Int = 0,

@@ -1,5 +1,6 @@
 package com.dmonlab.nodefs.data
 
+import org.apache.commons.compress.PasswordRequiredException
 import org.apache.commons.compress.archivers.sevenz.SevenZArchiveEntry
 import org.apache.commons.compress.archivers.sevenz.SevenZFile
 import org.apache.commons.compress.archivers.sevenz.SevenZOutputFile
@@ -20,6 +21,7 @@ import org.apache.commons.compress.compressors.zstandard.ZstdCompressorInputStre
 import org.apache.commons.compress.compressors.zstandard.ZstdCompressorOutputStream
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -92,6 +94,8 @@ data class ArchiveListing(
     val archiveSize: Long,
 )
 
+class ArchivePasswordRequiredException : IOException("This archive is password-protected. Enter its password to continue.")
+
 /**
  * Pure-JVM archive engine using Apache Commons Compress. ZIP, TAR, TAR.GZ and 7z are supported for
  * listing, creation, extraction and single-entry preview. Paths are validated against traversal
@@ -103,11 +107,11 @@ class ArchiveManager {
         fun onFile(info: ArchiveEntryInfo, input: InputStream)
     }
 
-    fun listing(archive: File): ArchiveListing {
+    fun listing(archive: File, password: String? = null): ArchiveListing {
         if (!archive.isFile) throw IOException("Archive not found: ${archive.name}")
         val format = formatOf(archive)
         val entries = mutableListOf<ArchiveEntryInfo>()
-        walkArchive(archive, format, object : Visitor {
+        walkArchive(archive, format, password, object : Visitor {
             override fun onFile(info: ArchiveEntryInfo, input: InputStream) {
                 entries.add(info)
             }
@@ -120,11 +124,11 @@ class ArchiveManager {
         )
     }
 
-    fun conflictingEntries(archive: File, destinationDir: File): List<String> {
+    fun conflictingEntries(archive: File, destinationDir: File, password: String? = null): List<String> {
         if (!destinationDir.exists()) return emptyList()
         val format = formatOf(archive)
         val conflicts = mutableListOf<String>()
-        walkArchive(archive, format, object : Visitor {
+        walkArchive(archive, format, password, object : Visitor {
             override fun onDirectory(name: String) {
                 safeRelativePath(name)?.let { rel ->
                     val target = File(destinationDir, rel)
@@ -140,14 +144,14 @@ class ArchiveManager {
         return conflicts.distinct().take(8)
     }
 
-    fun extractAll(archive: File, destinationDir: File, overwrite: Boolean = true) {
+    fun extractAll(archive: File, destinationDir: File, overwrite: Boolean = true, password: String? = null) {
         if (!archive.isFile) throw IOException("Archive not found: ${archive.name}")
         val format = formatOf(archive)
         if (!destinationDir.exists() && !destinationDir.mkdirs()) {
             throw IOException("Could not create destination folder: ${destinationDir.absolutePath}")
         }
         val destRoot = destinationDir.canonicalFile
-        walkArchive(archive, format, object : Visitor {
+        walkArchive(archive, format, password, object : Visitor {
             override fun onDirectory(name: String) {
                 val rel = safeRelativePath(name) ?: return
                 val dir = resolveInside(destRoot, rel)
@@ -172,12 +176,12 @@ class ArchiveManager {
         })
     }
 
-    fun extractEntry(archive: File, entryPath: String, target: File) {
+    fun extractEntry(archive: File, entryPath: String, target: File, password: String? = null) {
         val format = formatOf(archive)
         val wanted = normalizeEntryName(entryPath)
         var found = false
         target.parentFile?.mkdirs()
-        walkArchive(archive, format, object : Visitor {
+        walkArchive(archive, format, password, object : Visitor {
             override fun onFile(info: ArchiveEntryInfo, input: InputStream) {
                 if (!found && info.path == wanted) {
                     target.outputStream().use { output -> input.copyTo(output, DEFAULT_BUFFER_SIZE) }
@@ -189,7 +193,7 @@ class ArchiveManager {
         if (!found) throw IOException("Entry not found in archive: $entryPath")
     }
 
-    fun create(sources: List<File>, target: File, format: ArchiveFormat) {
+    fun create(sources: List<File>, target: File, format: ArchiveFormat, password: String? = null) {
         if (sources.isEmpty()) throw IOException("Nothing selected to compress")
         sources.firstOrNull { !it.exists() }?.let { throw IOException("Source no longer exists: ${it.name}") }
         val parent = target.parentFile ?: throw IOException("Invalid archive destination")
@@ -201,7 +205,7 @@ class ArchiveManager {
                 ArchiveFormat.ZIP -> writeZip(temp, planned)
                 ArchiveFormat.TAR, ArchiveFormat.TAR_GZ, ArchiveFormat.TAR_BZ2, ArchiveFormat.TAR_XZ, ArchiveFormat.TAR_ZST ->
                     writeTar(temp, planned, format)
-                ArchiveFormat.SEVEN_Z -> writeSevenZ(temp, planned)
+                ArchiveFormat.SEVEN_Z -> writeSevenZ(temp, planned, password)
             }
             try {
                 Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
@@ -306,8 +310,9 @@ class ArchiveManager {
         }
     }
 
-    private fun writeSevenZ(target: File, entries: List<PlannedEntry>) {
-        SevenZOutputFile(target).use { output ->
+    private fun writeSevenZ(target: File, entries: List<PlannedEntry>, password: String?) {
+        val sevenZ = if (!password.isNullOrEmpty()) SevenZOutputFile(target, password.toCharArray()) else SevenZOutputFile(target)
+        sevenZ.use { output ->
             for (planned in entries) {
                 val entry = SevenZArchiveEntry()
                 entry.name = if (planned.isDirectory) planned.name.trimEnd('/') + "/" else planned.name
@@ -328,7 +333,7 @@ class ArchiveManager {
         }
     }
 
-    private fun walkArchive(archive: File, format: ArchiveFormat, visitor: Visitor) {
+    private fun walkArchive(archive: File, format: ArchiveFormat, password: String?, visitor: Visitor) {
         when (format) {
             ArchiveFormat.ZIP -> {
                 ZipArchiveInputStream(BufferedInputStream(FileInputStream(archive))).use { input ->
@@ -385,35 +390,46 @@ class ArchiveManager {
             }
 
             ArchiveFormat.SEVEN_Z -> {
-                SevenZFile(archive).use { sevenZ ->
-                    val sink = ByteArray(DEFAULT_BUFFER_SIZE)
-                    while (true) {
-                        val entry: SevenZArchiveEntry = sevenZ.nextEntry ?: break
-                        val name = normalizeEntryName(entry.name)
-                        if (name.isEmpty()) continue
-                        if (entry.isDirectory) {
-                            visitor.onDirectory(name)
-                        } else if (!entry.isAntiItem) {
-                            val stream = object : InputStream() {
-                                override fun read(): Int = sevenZ.read()
-                                override fun read(b: ByteArray): Int = sevenZ.read(b)
-                                override fun read(b: ByteArray, off: Int, len: Int): Int = sevenZ.read(b, off, len)
+                val pwd = password?.takeIf { it.isNotEmpty() }
+                try {
+                    val sevenZ = if (pwd != null) SevenZFile(archive, pwd.toCharArray()) else SevenZFile(archive)
+                    sevenZ.use { archiveFile ->
+                        val sink = ByteArray(DEFAULT_BUFFER_SIZE)
+                        while (true) {
+                            val entry: SevenZArchiveEntry = archiveFile.nextEntry ?: break
+                            val name = normalizeEntryName(entry.name)
+                            if (name.isEmpty()) continue
+                            if (entry.isDirectory) {
+                                visitor.onDirectory(name)
+                            } else if (!entry.isAntiItem) {
+                                val stream = object : InputStream() {
+                                    override fun read(): Int = archiveFile.read()
+                                    override fun read(b: ByteArray): Int = archiveFile.read(b)
+                                    override fun read(b: ByteArray, off: Int, len: Int): Int = archiveFile.read(b, off, len)
+                                }
+                                visitor.onFile(
+                                    ArchiveEntryInfo(
+                                        path = name,
+                                        size = entry.size.coerceAtLeast(0L),
+                                        compressedSize = null,
+                                        lastModified = if (entry.hasLastModifiedDate) entry.lastModifiedDate?.time ?: 0L else 0L,
+                                    ),
+                                    stream,
+                                )
                             }
-                            visitor.onFile(
-                                ArchiveEntryInfo(
-                                    path = name,
-                                    size = entry.size.coerceAtLeast(0L),
-                                    compressedSize = null,
-                                    lastModified = entry.lastModifiedDate?.time ?: 0L,
-                                ),
-                                stream,
-                            )
-                        }
-                        // SevenZFile streams entries sequentially: consume any bytes the visitor left.
-                        while (sevenZ.read(sink) != -1) {
-                            // drain
+                            // SevenZFile streams entries sequentially: consume any bytes the visitor left.
+                            while (archiveFile.read(sink) != -1) {
+                                // drain
+                            }
                         }
                     }
+                } catch (_: PasswordRequiredException) {
+                    throw ArchivePasswordRequiredException()
+                } catch (error: IOException) {
+                    if (pwd != null && error.message.orEmpty().contains("password", ignoreCase = true).not()) {
+                        throw IOException("Wrong password, or this 7z archive is damaged.", error)
+                    }
+                    throw error
                 }
             }
         }
@@ -516,7 +532,7 @@ class ArchiveManager {
                 val name = normalizeEntryName(entry.name)
                 if (name.isEmpty()) continue
                 if (entry.isDirectory) {
-                    visitor(name, true, entry.time, InputStream.nullInputStream())
+                    visitor(name, true, entry.time, ByteArrayInputStream(ByteArray(0)))
                 } else if (!entry.isUnixSymlink) {
                     visitor(name, false, entry.time, input)
                 }

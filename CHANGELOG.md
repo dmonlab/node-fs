@@ -5,6 +5,16 @@ All notable changes to Node FS are documented here. The `## <version>` section m
 
 ## Unreleased
 
+- Added an EPUB preview reader with container/OPF spine ordering, title/author metadata, previous/next chapter controls and a chapter picker.
+- Added HTML preview through a sandboxed local WebView (JavaScript and network loads disabled) and a font specimen viewer for TTF/OTF/TTC files with editable sample text.
+- Added TGA, ICO/CUR and baseline TIFF image decoders plus embedded-JPEG RAW previews; new extensions are classified with labels and MIME types.
+- Extended the editor with find/replace (match case, previous/next, replace/replace all), soft-wrap toggle, LF/CRLF/CR detection and switching, and preserved line endings on save.
+- Large text previews now show the first 1.5 MB with a notice instead of failing outright.
+- Audio previews now show MP3/FLAC/WAV metadata; MP3 ID3 and FLAC Vorbis comment tags can be edited and saved atomically while preserving the audio stream.
+- Added password-based file encryption (PBKDF2-HMAC-SHA256 + AES-256-GCM `.nfsenc` containers) with Encrypt/Decrypt actions, confirmation, blocked wrong-password saves and atomic output.
+- Added password-protected 7z archive support for creation, listing, preview and queued extraction, with a password prompt, inline wrong-password feedback and Keystore-encrypted storage of the pending extraction password.
+- Enriched the APK inspector with v1/v2/v3/v3.1 signing certificate subjects, SHA-256 fingerprints and validity dates.
+- Fixed Android API-level lint errors in APK version-code reading and empty archive entry streams.
 - Added a local LAN sharing server (HTTP + WebDAV GET/HEAD/PROPFIND, optional PUT/DELETE/MKCOL) with Basic auth, read-only mode, folder picker, foreground-service notification and Settings controls.
 - Added SFTP private-key authentication (OpenSSH/PEM key path plus optional encrypted passphrase) alongside password authentication, with Room schema migration 1 → 2 for connection credentials.
 - Added connection grouping filters (Storage vs Transfer) and Duplicate connection in Network management.

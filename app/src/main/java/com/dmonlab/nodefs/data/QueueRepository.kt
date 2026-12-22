@@ -34,6 +34,8 @@ class QueueRepository(
     private val engine: OperationEngine,
     private val mediaScan: (List<String>) -> Unit = {},
     private val clock: () -> Long = { System.currentTimeMillis() },
+    private val encryptSecret: (String) -> String = { it },
+    private val decryptSecret: (String) -> String = { it },
 ) {
     private val mutex = Mutex()
     private val _running = MutableStateFlow(false)
@@ -60,6 +62,7 @@ class QueueRepository(
         destinationPath: String? = null,
         newName: String? = null,
         archiveFormat: ArchiveFormat? = null,
+        archivePassword: String? = null,
     ): Long {
         require(sources.isNotEmpty()) { "An operation needs at least one source." }
         val now = clock()
@@ -71,6 +74,7 @@ class QueueRepository(
                 destinationPath = destinationPath,
                 newName = newName,
                 archiveFormat = archiveFormat?.name,
+                encryptedArchivePassword = if (archivePassword.isNullOrEmpty()) "" else encryptSecret(archivePassword),
                 createdAt = now,
                 updatedAt = now,
             ),
@@ -180,7 +184,8 @@ class QueueRepository(
         )
         val operation = running.toDomain()
         try {
-            when (val outcome = engine.execute(operation, policy)) {
+            val password = if (entity.encryptedArchivePassword.isBlank()) "" else decryptSecret(entity.encryptedArchivePassword)
+            when (val outcome = engine.execute(operation.copy(archivePassword = password), policy)) {
                 is EngineOutcome.Success -> {
                     outcome.trash?.let { trashed ->
                         trashDao.insert(
@@ -331,6 +336,7 @@ fun PendingOperationEntity.toDomain(): PendingOperation = PendingOperation(
     destinationPath = destinationPath,
     newName = newName,
     archiveFormat = archiveFormat,
+    archivePassword = "",
     conflictPolicy = conflictPolicy?.let { value -> ConflictPolicy.entries.firstOrNull { it.name == value } },
     message = message,
     resultPath = resultPath,

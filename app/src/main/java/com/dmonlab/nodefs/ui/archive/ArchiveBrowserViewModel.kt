@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.dmonlab.nodefs.AppContainer
 import com.dmonlab.nodefs.data.ArchiveEntryInfo
 import com.dmonlab.nodefs.data.ArchiveListing
+import com.dmonlab.nodefs.data.ArchivePasswordRequiredException
 import com.dmonlab.nodefs.data.ApkInspector
 import com.dmonlab.nodefs.data.FileOps
 import com.dmonlab.nodefs.data.model.ApkInfo
@@ -33,6 +34,8 @@ data class ArchiveUiState(
     val previewingPath: String? = null,
     val apkInfo: ApkInfo? = null,
     val editing: Boolean = false,
+    val passwordPrompt: Boolean = false,
+    val passwordError: String? = null,
     val timestampFormat: TimestampFormat = TimestampFormat.DATE_ONLY,
 )
 
@@ -46,6 +49,7 @@ class ArchiveBrowserViewModel(
 ) : ViewModel() {
     val path: String = handle.get<String>("path").orEmpty()
     private val titleArg: String = handle.get<String>("title").orEmpty()
+    private var archivePassword: String? = null
 
     private val _state = MutableStateFlow(
         ArchiveUiState(
@@ -68,24 +72,70 @@ class ArchiveBrowserViewModel(
     }
 
     fun load() {
+        loadArchive(archivePassword, fromPrompt = false)
+    }
+
+    fun submitPassword(password: String) {
+        if (password.isEmpty()) return
+        loadArchive(password, fromPrompt = true)
+    }
+
+    fun dismissPasswordPrompt() {
+        _state.update {
+            it.copy(
+                passwordPrompt = false,
+                error = "This archive is password-protected. Tap Try again to enter its password.",
+            )
+        }
+    }
+
+    private fun loadArchive(password: String?, fromPrompt: Boolean) {
         viewModelScope.launch {
-            _state.update { it.copy(loading = true, error = null) }
+            _state.update { it.copy(loading = true, error = null, passwordError = null) }
             runCatching {
                 withContext(Dispatchers.IO) {
                     val archive = File(path)
-                    val listing = container.archiveManager.listing(archive)
+                    val listing = container.archiveManager.listing(archive, password)
                     val apk = if (path.lowercase().endsWith(".apk")) ApkInspector.inspect(container.app, path) else null
                     listing to apk
                 }
             }.onSuccess { (listing, apk) ->
-                _state.update { it.copy(loading = false, listing = listing, apkInfo = apk, error = null) }
-            }.onFailure { error ->
+                archivePassword = password
                 _state.update {
                     it.copy(
                         loading = false,
-                        listing = null,
-                        error = error.message ?: "This archive couldn't be opened.",
+                        listing = listing,
+                        apkInfo = apk,
+                        error = null,
+                        passwordPrompt = false,
+                        passwordError = null,
                     )
+                }
+            }.onFailure { error ->
+                if (fromPrompt) archivePassword = null
+                _state.update {
+                    when {
+                        error is ArchivePasswordRequiredException -> it.copy(
+                            loading = false,
+                            listing = null,
+                            error = null,
+                            passwordPrompt = true,
+                            passwordError = null,
+                        )
+                        fromPrompt -> it.copy(
+                            loading = false,
+                            listing = null,
+                            error = null,
+                            passwordPrompt = true,
+                            passwordError = "Wrong password, or this archive can't be opened.",
+                        )
+                        else -> it.copy(
+                            loading = false,
+                            listing = null,
+                            error = error.message ?: "This archive couldn't be opened.",
+                            passwordPrompt = false,
+                        )
+                    }
                 }
             }
         }
@@ -106,7 +156,7 @@ class ArchiveBrowserViewModel(
                     val name = entry.path.substringAfterLast('/').ifBlank { "entry" }
                     val safeName = FileOps.sanitizeFileName(name, isDirectory = false)
                     val target = File(directory, "${sha1(entry.path).take(8)}_$safeName")
-                    container.archiveManager.extractEntry(archive, entry.path, target)
+                    container.archiveManager.extractEntry(archive, entry.path, target, archivePassword)
                     target
                 }
             }
@@ -114,7 +164,11 @@ class ArchiveBrowserViewModel(
                 _state.update { it.copy(previewingPath = null) }
                 _events.tryEmit(ArchiveEvent.OpenPreview(file.absolutePath, entry.path.substringAfterLast('/').ifBlank { entry.path }))
             }.onFailure { error ->
-                _state.update { it.copy(previewingPath = null) }
+                if (error is ArchivePasswordRequiredException) {
+                    _state.update { it.copy(previewingPath = null, passwordPrompt = true, passwordError = null) }
+                } else {
+                    _state.update { it.copy(previewingPath = null) }
+                }
                 container.messages.show("Couldn't preview ${entry.path.substringAfterLast('/')}: ${error.message ?: "unknown error"}")
             }
         }
@@ -127,6 +181,7 @@ class ArchiveBrowserViewModel(
                     type = OperationType.EXTRACT,
                     sources = listOf(path),
                     destinationPath = destinationDir,
+                    archivePassword = archivePassword,
                 )
             }.onSuccess {
                 container.messages.show("Staged extraction to ${File(destinationDir).name.ifBlank { destinationDir }} · run Queue to extract")

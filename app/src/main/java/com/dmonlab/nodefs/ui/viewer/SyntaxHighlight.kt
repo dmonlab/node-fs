@@ -15,6 +15,7 @@ import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.withStyle
 import com.dmonlab.nodefs.data.FileClassifier
+import com.dmonlab.nodefs.data.TextEditing
 
 enum class CodeLanguage(
     val keywords: Set<String>,
@@ -236,6 +237,34 @@ class SyntaxHighlightTransformation(
     override fun filter(text: AnnotatedString): TransformedText {
         val highlighted = highlightCode(text.text, languageForFileName(fileName), colors)
         return TransformedText(highlighted, OffsetMapping.Identity)
+    }
+}
+
+/** Syntax highlighting plus find-match highlights; the current match gets the stronger colour. */
+class EditorHighlightTransformation(
+    private val fileName: String,
+    private val colors: SyntaxColors,
+    private val matches: List<TextEditing.Match>,
+    private val currentIndex: Int,
+    private val matchBackground: Color,
+    private val currentBackground: Color,
+) : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val highlighted = highlightCode(text.text, languageForFileName(fileName), colors)
+        if (matches.isEmpty()) return TransformedText(highlighted, OffsetMapping.Identity)
+        val spans = highlighted.spanStyles.toMutableList()
+        matches.forEachIndexed { index, match ->
+            if (match.start >= 0 && match.end <= highlighted.text.length && match.start < match.end) {
+                spans.add(
+                    AnnotatedString.Range(
+                        SpanStyle(background = if (index == currentIndex) currentBackground else matchBackground),
+                        match.start,
+                        match.end,
+                    ),
+                )
+            }
+        }
+        return TransformedText(AnnotatedString(highlighted.text, spans, highlighted.paragraphStyles), OffsetMapping.Identity)
     }
 }
 

@@ -12,10 +12,16 @@ import java.util.Locale
  * backends. Kept free of Android dependencies so it can be unit tested on the JVM.
  */
 object FileClassifier {
-    private val imageExt = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif", "avif", "svg")
+    private val imageExt = setOf(
+        "jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif", "avif", "svg",
+        "tga", "ico", "cur", "tif", "tiff", "dng", "cr2", "nef", "arw", "orf", "rw2", "raf", "pef", "srw",
+    )
+    private val rawExt = setOf("cr2", "nef", "arw", "orf", "rw2", "raf", "pef", "srw")
+    private val fontExt = setOf("ttf", "otf", "ttc", "woff", "woff2")
+    private val fontPreviewExt = setOf("ttf", "otf", "ttc")
     private val videoExt = setOf("mp4", "mkv", "webm", "mov", "avi", "3gp", "m4v", "ts", "mpg", "mpeg", "flv", "wmv")
     private val audioExt = setOf("mp3", "flac", "wav", "ogg", "oga", "m4a", "aac", "opus", "wma", "amr", "mid", "midi")
-    private val documentExt = setOf("doc", "docx", "odt", "rtf", "xls", "xlsx", "ods", "ppt", "pptx", "odp", "epub")
+    private val documentExt = setOf("doc", "docx", "odt", "rtf", "xls", "xlsx", "ods", "ppt", "pptx", "odp", "epub") + fontExt
     private val textExt = setOf(
         "txt", "text", "md", "markdown", "rst", "log", "csv", "tsv", "json", "jsonl", "xml", "yaml", "yml",
         "toml", "ini", "cfg", "conf", "properties", "env", "kt", "kts", "java", "py", "js", "mjs", "cjs", "ts",
@@ -30,7 +36,13 @@ object FileClassifier {
     private val formatLabels = mapOf(
         "png" to "PNG image", "jpg" to "JPEG image", "jpeg" to "JPEG image", "gif" to "GIF image",
         "webp" to "WebP image", "bmp" to "Bitmap image", "heic" to "HEIC image", "heif" to "HEIF image",
-        "avif" to "AVIF image", "svg" to "SVG vector image",
+        "avif" to "AVIF image", "svg" to "SVG vector image", "tga" to "Targa image",
+        "ico" to "ICO icon", "cur" to "Windows cursor", "tif" to "TIFF image", "tiff" to "TIFF image",
+        "dng" to "Digital Negative raw image", "cr2" to "Canon RAW image", "nef" to "Nikon RAW image",
+        "arw" to "Sony RAW image", "orf" to "Olympus RAW image", "rw2" to "Panasonic RAW image",
+        "raf" to "Fujifilm RAW image", "pef" to "Pentax RAW image", "srw" to "Samsung RAW image",
+        "ttf" to "TrueType font", "otf" to "OpenType font", "ttc" to "TrueType font collection",
+        "woff" to "Web Open Font Format", "woff2" to "Web Open Font Format 2",
         "mp4" to "MP4 video", "mkv" to "Matroska video", "webm" to "WebM video", "mov" to "QuickTime video",
         "avi" to "AVI video", "3gp" to "3GP video", "m4v" to "M4V video", "ts" to "Transport stream video",
         "mpg" to "MPEG video", "mpeg" to "MPEG video", "flv" to "Flash video", "wmv" to "Windows Media video",
@@ -67,7 +79,13 @@ object FileClassifier {
     private val mimeOverrides = mapOf(
         "png" to "image/png", "jpg" to "image/jpeg", "jpeg" to "image/jpeg", "gif" to "image/gif",
         "webp" to "image/webp", "bmp" to "image/bmp", "heic" to "image/heic", "heif" to "image/heif",
-        "avif" to "image/avif", "svg" to "image/svg+xml",
+        "avif" to "image/avif", "svg" to "image/svg+xml", "tga" to "image/x-tga",
+        "ico" to "image/x-icon", "cur" to "image/x-icon", "tif" to "image/tiff", "tiff" to "image/tiff",
+        "dng" to "image/x-adobe-dng", "cr2" to "image/x-canon-cr2", "nef" to "image/x-nikon-nef",
+        "arw" to "image/x-sony-arw", "orf" to "image/x-olympus-orf", "rw2" to "image/x-panasonic-rw2",
+        "raf" to "image/x-fuji-raf", "pef" to "image/x-pentax-pef", "srw" to "image/x-samsung-srw",
+        "ttf" to "font/ttf", "otf" to "font/otf", "ttc" to "font/collection",
+        "woff" to "font/woff", "woff2" to "font/woff2",
         "mp4" to "video/mp4", "mkv" to "video/x-matroska", "webm" to "video/webm", "mov" to "video/quicktime",
         "avi" to "video/x-msvideo", "3gp" to "video/3gpp", "m4v" to "video/x-m4v",
         "mp3" to "audio/mpeg", "flac" to "audio/flac", "wav" to "audio/wav", "ogg" to "audio/ogg",
@@ -154,10 +172,21 @@ object FileClassifier {
 
     fun supportsTextEditor(name: String): Boolean = kindFor(name) == FileKind.TEXT
 
+    fun isEpub(name: String): Boolean = extensionOf(name) == "epub"
+
+    fun isFont(name: String): Boolean = extensionOf(name) in fontExt
+
+    fun supportsFontPreview(name: String): Boolean = extensionOf(name) in fontPreviewExt
+
+    fun isHtmlDocument(name: String): Boolean = extensionOf(name) in setOf("html", "htm", "xhtml")
+
+    fun isRawImage(name: String): Boolean = extensionOf(name) in rawExt
+
     fun supportsNativePreview(entry: FileEntry): Boolean {
         if (entry.isDirectory) return false
         return when (entry.kind) {
             FileKind.IMAGE, FileKind.VIDEO, FileKind.AUDIO, FileKind.PDF, FileKind.TEXT, FileKind.ARCHIVE -> true
+            FileKind.DOCUMENT -> isEpub(entry.name) || supportsFontPreview(entry.name)
             else -> false
         }
     }
