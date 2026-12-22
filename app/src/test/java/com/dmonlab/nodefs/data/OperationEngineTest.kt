@@ -42,6 +42,26 @@ class OperationEngineTest {
     }
 
     @Test
+    fun duplicateCreatesUniqueCopyBesideSource() {
+        val dir = temp.newFolder("dupes")
+        val file = File(dir, "note.txt").apply { writeText("first") }
+        val first = engine.execute(op(OperationType.DUPLICATE, file.path))
+        assertTrue(first is EngineOutcome.Success)
+        assertTrue(File(dir, "note (1).txt").isFile)
+        assertEquals("first", File(dir, "note (1).txt").readText())
+        val second = engine.execute(op(OperationType.DUPLICATE, file.path))
+        assertTrue(second is EngineOutcome.Success)
+        assertTrue(File(dir, "note (2).txt").isFile)
+
+        val folder = File(dir, "Folder").apply { mkdirs() }
+        File(folder, "inner.txt").writeText("inner")
+        val folderCopy = engine.execute(op(OperationType.DUPLICATE, folder.path))
+        assertTrue(folderCopy is EngineOutcome.Success)
+        assertEquals("inner", File(dir, "Folder (1)/inner.txt").readText())
+        assertEquals("first", file.readText())
+    }
+
+    @Test
     fun copyConflictPausesThenPoliciesApply() {
         val src = temp.newFolder("src")
         val file = File(src, "report.txt").apply { writeText("new") }

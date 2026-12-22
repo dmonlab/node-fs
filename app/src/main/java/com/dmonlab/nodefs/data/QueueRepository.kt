@@ -38,6 +38,8 @@ class QueueRepository(
     private val mutex = Mutex()
     private val _running = MutableStateFlow(false)
     val running: StateFlow<Boolean> = _running.asStateFlow()
+    private val _pauseRequested = MutableStateFlow(false)
+    val pauseRequested: StateFlow<Boolean> = _pauseRequested.asStateFlow()
 
     val operations: Flow<List<PendingOperation>> = operationDao.observeAll().map { rows -> rows.map { it.toDomain() } }
     val trashItems: Flow<List<TrashItem>> = trashDao.observeAll().map { rows -> rows.map { it.toDomain() } }
@@ -75,14 +77,21 @@ class QueueRepository(
         )
     }
 
+    fun pauseAfterCurrent() {
+        if (_running.value) _pauseRequested.value = true
+    }
+
     suspend fun runAll() {
         if (!mutex.tryLock()) return
         _running.value = true
+        _pauseRequested.value = false
         try {
             for (entity in operationDao.getPending()) {
+                if (_pauseRequested.value) break
                 executeWithPolicy(entity, policy = null)
             }
         } finally {
+            _pauseRequested.value = false
             _running.value = false
             mutex.unlock()
         }

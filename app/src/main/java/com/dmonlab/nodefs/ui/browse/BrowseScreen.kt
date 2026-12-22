@@ -140,6 +140,7 @@ private data class FileActionHandlers(
     val onPin: (FileEntry) -> Unit,
     val onProperties: (FileEntry) -> Unit,
     val onTransfer: (OperationType, List<FileEntry>) -> Unit,
+    val onDuplicate: (FileEntry) -> Unit,
     val onRename: (FileEntry) -> Unit,
     val onDelete: (List<FileEntry>) -> Unit,
     val onCompress: (List<FileEntry>) -> Unit,
@@ -224,6 +225,7 @@ fun BrowseScreen(
         onPin = viewModel::togglePin,
         onProperties = { propertiesEntry = it },
         onTransfer = { purpose, entries -> pickerRequest = FolderPickerRequest(purpose, entries) },
+        onDuplicate = viewModel::stageDuplicate,
         onRename = { renameEntry = it },
         onDelete = { entries -> pendingDelete = entries },
         onCompress = { entries ->
@@ -1462,6 +1464,14 @@ private fun FileActionsMenu(
             },
         )
         TrayActionItem(
+            label = "Duplicate",
+            icon = R.drawable.ic_copy,
+            onClick = {
+                onDismiss()
+                handlers.onDuplicate(entry)
+            },
+        )
+        TrayActionItem(
             label = stringResource(R.string.action_rename) + "…",
             icon = R.drawable.ic_edit,
             onClick = {
@@ -1524,6 +1534,7 @@ private fun SelectionActionBar(
             SelectionAction(R.drawable.ic_cut, "Cut") { handlers.onTransfer(OperationType.CUT, selected) }
             SelectionAction(R.drawable.ic_move, "Move") { handlers.onTransfer(OperationType.MOVE, selected) }
             if (single != null) {
+                SelectionAction(R.drawable.ic_copy, "Duplicate") { handlers.onDuplicate(single) }
                 SelectionAction(R.drawable.ic_edit, "Rename") { handlers.onRename(single) }
             }
             SelectionAction(R.drawable.ic_delete, "Delete") { handlers.onDelete(selected) }

@@ -3,6 +3,7 @@ package com.dmonlab.nodefs.data.model
 /** Kinds of deferred actions that can live in the persistent pending-operations queue. */
 enum class OperationType(val label: String) {
     COPY("Copy"),
+    DUPLICATE("Duplicate"),
     CUT("Cut"),
     MOVE("Move"),
     RENAME("Rename"),

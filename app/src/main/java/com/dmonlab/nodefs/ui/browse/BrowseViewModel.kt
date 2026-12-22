@@ -711,7 +711,7 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
     fun openEntry(entry: FileEntry) {
         if (entry.isDirectory) {
             openDirectory(entry.path)
-        } else if (entry.kind == FileKind.ARCHIVE || ArchiveFormat.detect(entry.name) != null) {
+        } else if (entry.kind == FileKind.ARCHIVE || entry.kind == FileKind.APK || ArchiveFormat.detect(entry.name) != null) {
             _events.tryEmit(BrowseEvent.OpenArchive(entry.path))
         } else {
             _events.tryEmit(BrowseEvent.OpenViewer(entry.path))
@@ -776,6 +776,17 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
                 container.messages.show("Staged ${entries.size} $verb action${if (entries.size == 1) "" else "s"} · review in Queue")
                 clearSelection()
             }.onFailure { container.messages.show(friendlyError(it)) }
+        }
+    }
+
+    fun stageDuplicate(entry: FileEntry) {
+        viewModelScope.launch {
+            runCatching { queue.stage(type = OperationType.DUPLICATE, sources = listOf(entry.path)) }
+                .onSuccess {
+                    container.messages.show("Staged duplicate of ${entry.name} · review in Queue")
+                    clearSelection()
+                }
+                .onFailure { container.messages.show(friendlyError(it)) }
         }
     }
 

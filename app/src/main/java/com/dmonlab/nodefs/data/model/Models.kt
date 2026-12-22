@@ -200,6 +200,17 @@ data class FileProperties(
     val isDirectory: Boolean = false,
 )
 
+data class ApkInfo(
+    val label: String,
+    val packageName: String,
+    val versionName: String,
+    val versionCode: Long,
+    val minSdk: Int,
+    val targetSdk: Int,
+    val permissions: List<String>,
+    val sizeBytes: Long,
+)
+
 data class RemoteCrumb(
     val label: String,
     val path: String,

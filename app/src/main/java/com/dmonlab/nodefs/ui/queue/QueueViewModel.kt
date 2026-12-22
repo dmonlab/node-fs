@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 data class QueueUiState(
     val operations: List<PendingOperation> = emptyList(),
     val running: Boolean = false,
+    val pauseRequested: Boolean = false,
 ) {
     val pendingCount: Int get() = operations.count { it.status == com.dmonlab.nodefs.data.model.OperationStatus.PENDING }
     val conflictCount: Int get() = operations.count { it.status == com.dmonlab.nodefs.data.model.OperationStatus.CONFLICT }
@@ -25,8 +26,12 @@ data class QueueUiState(
 class QueueViewModel(private val container: AppContainer) : ViewModel() {
     private val repository = container.queueRepository
 
-    val state: StateFlow<QueueUiState> = combine(repository.operations, repository.running) { operations, running ->
-        QueueUiState(operations = operations, running = running)
+    val state: StateFlow<QueueUiState> = combine(
+        repository.operations,
+        repository.running,
+        repository.pauseRequested,
+    ) { operations, running, pauseRequested ->
+        QueueUiState(operations = operations, running = running, pauseRequested = pauseRequested)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), QueueUiState())
 
     fun runAll() {
@@ -62,6 +67,10 @@ class QueueViewModel(private val container: AppContainer) : ViewModel() {
             runCatching { repository.remove(id) }
                 .onFailure { container.messages.show(it.message ?: "Could not remove this action.") }
         }
+    }
+
+    fun pauseAfterCurrent() {
+        repository.pauseAfterCurrent()
     }
 
     fun clearFinished() {

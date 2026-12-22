@@ -49,6 +49,7 @@ fun remoteTypeIconRes(type: RemoteType): Int = when (type) {
 @DrawableRes
 fun operationIconRes(type: OperationType): Int = when (type) {
     OperationType.COPY -> R.drawable.ic_copy
+    OperationType.DUPLICATE -> R.drawable.ic_copy
     OperationType.CUT -> R.drawable.ic_cut
     OperationType.MOVE -> R.drawable.ic_move
     OperationType.RENAME -> R.drawable.ic_edit

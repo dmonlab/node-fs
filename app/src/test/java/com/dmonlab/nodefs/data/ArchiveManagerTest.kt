@@ -25,6 +25,12 @@ class ArchiveManagerTest {
         assertEquals(ArchiveFormat.TAR_GZ, ArchiveFormat.detect("a.tar.gz"))
         assertEquals(ArchiveFormat.TAR_GZ, ArchiveFormat.detect("a.tgz"))
         assertEquals(ArchiveFormat.TAR, ArchiveFormat.detect("a.tar"))
+        assertEquals(ArchiveFormat.TAR_BZ2, ArchiveFormat.detect("a.tar.bz2"))
+        assertEquals(ArchiveFormat.TAR_BZ2, ArchiveFormat.detect("a.tbz2"))
+        assertEquals(ArchiveFormat.TAR_XZ, ArchiveFormat.detect("a.tar.xz"))
+        assertEquals(ArchiveFormat.TAR_XZ, ArchiveFormat.detect("a.txz"))
+        assertEquals(ArchiveFormat.TAR_ZST, ArchiveFormat.detect("a.tar.zst"))
+        assertEquals(ArchiveFormat.TAR_ZST, ArchiveFormat.detect("a.tzst"))
         assertEquals(null, ArchiveFormat.detect("a.gz"))
         assertEquals("Archive", ArchiveFormat.defaultName(ArchiveFormat.SEVEN_Z).removeSuffix(".7z"))
         assertEquals("Photos.tar.gz", ArchiveFormat.withFormatExtension("Photos.zip", ArchiveFormat.TAR_GZ))
@@ -172,6 +178,51 @@ class ArchiveManagerTest {
         try {
             manager.listing(plain)
             fail("Expected unsupported format failure")
+        } catch (_: IOException) {
+            // expected
+        }
+    }
+
+    @Test
+    fun editsZipEntriesOnTheFly() {
+        val sourceDir = temp.newFolder("zip-edit-src")
+        File(sourceDir, "one.txt").writeText("one")
+        File(sourceDir, "two.txt").writeText("two")
+        val archive = File(temp.root, "edit.zip")
+        manager.create(listOf(File(sourceDir, "one.txt"), File(sourceDir, "two.txt")), archive, ArchiveFormat.ZIP)
+
+        val replacement = File(temp.root, "updated.txt").apply { writeText("updated") }
+        manager.addOrReplaceZipEntry(archive, replacement, "one.txt")
+        manager.renameZipEntry(archive, "two.txt", "nested/renamed.txt")
+        val added = File(temp.root, "three.txt").apply { writeText("three") }
+        manager.addOrReplaceZipEntry(archive, added, "nested/three.txt")
+
+        val entries = manager.listing(archive).entries.map { it.path }.toSet()
+        assertEquals(setOf("one.txt", "nested/renamed.txt", "nested/three.txt"), entries)
+        val out = File(temp.root, "zip-edit-out")
+        manager.extractAll(archive, out, overwrite = true)
+        assertEquals("updated", File(out, "one.txt").readText())
+        assertEquals("two", File(out, "nested/renamed.txt").readText())
+        assertEquals("three", File(out, "nested/three.txt").readText())
+
+        manager.deleteZipEntry(archive, "nested/renamed.txt")
+        assertEquals(setOf("one.txt", "nested/three.txt"), manager.listing(archive).entries.map { it.path }.toSet())
+    }
+
+    @Test
+    fun zipEditingRejectsUnsafeOrDuplicateTargets() {
+        val src = File(temp.root, "unsafe-src.txt").apply { writeText("x") }
+        val archive = File(temp.root, "unsafe.zip")
+        manager.create(listOf(src), archive, ArchiveFormat.ZIP)
+        try {
+            manager.addOrReplaceZipEntry(archive, src, "../escape.txt")
+            fail("Expected traversal entry name to fail")
+        } catch (_: IOException) {
+            // expected
+        }
+        try {
+            manager.renameZipEntry(archive, "unsafe-src.txt", "")
+            fail("Expected blank rename target to fail")
         } catch (_: IOException) {
             // expected
         }

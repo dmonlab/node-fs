@@ -133,6 +133,7 @@ dependencies {
     // Archives: ZIP, TAR, TAR.GZ and 7z.
     implementation(libs.commons.compress)
     implementation(libs.xz)
+    implementation(libs.zstd.jni)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)

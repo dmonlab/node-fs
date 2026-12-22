@@ -87,6 +87,7 @@ fun QueueScreen(viewModel: QueueViewModel) {
                 QueueSummaryCard(
                     state = state,
                     onRunAll = viewModel::runAll,
+                    onPause = viewModel::pauseAfterCurrent,
                     onClearFinished = viewModel::clearFinished,
                 )
             }
@@ -136,6 +137,7 @@ fun QueueScreen(viewModel: QueueViewModel) {
 private fun QueueSummaryCard(
     state: QueueUiState,
     onRunAll: () -> Unit,
+    onPause: () -> Unit,
     onClearFinished: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -168,7 +170,7 @@ private fun QueueSummaryCard(
                     )
                     Text(
                         text = if (state.running) {
-                            "Applying actions one at a time. Conflicts pause for your decision."
+                            if (state.pauseRequested) "Pausing after the current action…" else "Applying actions one at a time. Conflicts pause for your decision."
                         } else {
                             "Review staged actions before anything touches your files."
                         },
@@ -208,10 +210,17 @@ private fun QueueSummaryCard(
                         },
                     )
                 }
-                OutlinedButton(
-                    onClick = onClearFinished,
-                    enabled = state.doneCount > 0 && !state.running,
-                ) { Text("Clear finished") }
+                if (state.running) {
+                    OutlinedButton(
+                        onClick = onPause,
+                        enabled = !state.pauseRequested,
+                    ) { Text(if (state.pauseRequested) "Pausing…" else "Pause after current") }
+                } else {
+                    OutlinedButton(
+                        onClick = onClearFinished,
+                        enabled = state.doneCount > 0,
+                    ) { Text("Clear finished") }
+                }
             }
             if (state.conflictCount > 0 || state.failedCount > 0) {
                 Spacer(Modifier.height(10.dp))
@@ -422,6 +431,7 @@ private fun sourceName(operation: PendingOperation): String =
 
 private fun operationTitle(operation: PendingOperation): String = when (operation.type) {
     OperationType.COPY -> "Copy ${sourceName(operation)}"
+    OperationType.DUPLICATE -> "Duplicate ${sourceName(operation)}"
     OperationType.CUT -> "Cut ${sourceName(operation)}"
     OperationType.MOVE -> "Move ${sourceName(operation)}"
     OperationType.RENAME -> "Rename ${sourceName(operation)} → ${operation.newName.orEmpty()}"
@@ -451,6 +461,14 @@ private fun sourceSummary(operation: PendingOperation): String {
 private fun targetSummary(operation: PendingOperation): String {
     val result = operation.resultPath
     return when (operation.type) {
+        OperationType.DUPLICATE -> {
+            if (operation.status == OperationStatus.DONE && result != null) {
+                "To    ${middleEllipsis(result)}"
+            } else {
+                "Create a copy next to the original"
+            }
+        }
+
         OperationType.COPY, OperationType.CUT, OperationType.MOVE -> {
             if (operation.status == OperationStatus.DONE && result != null) {
                 "To    ${middleEllipsis(result)}"

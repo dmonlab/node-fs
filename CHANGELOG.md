@@ -5,6 +5,11 @@ All notable changes to Node FS are documented here. The `## <version>` section m
 
 ## Unreleased
 
+- Added Duplicate as a staged queue action available beside Copy/Cut/Move.
+- Added queue pause-after-current control while a run is in progress.
+- Extended archive support with ZIP64 output, TAR.BZ2, TAR.XZ and TAR.ZST (Zstandard) creation/listing/extraction.
+- Added in-place ZIP entry editing: add or replace a file, rename an entry, or delete an entry, with atomic archive rewrites and traversal validation.
+- APK files now open in the archive inspector with package label/ID, version, SDK levels and requested permissions, extraction, and an Install APK action; the existing system installer flow remains.
 - Added multi-tab browsing, a landscape/tablet dual-pane browser, Recent locations on Home, categorized Pinned filters, and a persistent Show hidden files setting.
 - Added local (current folder or recursive) and remote search with scope chips, recent-search history, filter chips over results, and an empty-state shortcut to clear search.
 - Added Invert selection alongside Select all and selection-aware search results; Home storage cards now show the used percentage.

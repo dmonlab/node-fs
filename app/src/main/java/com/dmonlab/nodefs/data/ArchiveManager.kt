@@ -6,11 +6,18 @@ import org.apache.commons.compress.archivers.sevenz.SevenZOutputFile
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
+import org.apache.commons.compress.archivers.zip.Zip64Mode
 import org.apache.commons.compress.archivers.zip.ZipArchiveEntry
 import org.apache.commons.compress.archivers.zip.ZipArchiveInputStream
 import org.apache.commons.compress.archivers.zip.ZipArchiveOutputStream
+import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
+import org.apache.commons.compress.compressors.bzip2.BZip2CompressorOutputStream
 import org.apache.commons.compress.compressors.gzip.GzipCompressorInputStream
 import org.apache.commons.compress.compressors.gzip.GzipCompressorOutputStream
+import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
+import org.apache.commons.compress.compressors.xz.XZCompressorOutputStream
+import org.apache.commons.compress.compressors.zstandard.ZstdCompressorInputStream
+import org.apache.commons.compress.compressors.zstandard.ZstdCompressorOutputStream
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.File
@@ -30,10 +37,16 @@ enum class ArchiveFormat(val label: String, val extension: String) {
     ZIP("ZIP", ".zip"),
     SEVEN_Z("7z", ".7z"),
     TAR("TAR", ".tar"),
-    TAR_GZ("TAR.GZ", ".tar.gz");
+    TAR_GZ("TAR.GZ", ".tar.gz"),
+    TAR_BZ2("TAR.BZ2", ".tar.bz2"),
+    TAR_XZ("TAR.XZ", ".tar.xz"),
+    TAR_ZST("TAR.ZST", ".tar.zst");
 
     companion object {
-        private val knownExtensions = listOf(".tar.gz", ".tgz", ".zip", ".tar", ".7z")
+        private val knownExtensions = listOf(
+            ".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tar.xz", ".txz", ".tar.zst", ".tzst",
+            ".zip", ".tar", ".7z",
+        )
 
         fun detect(fileName: String): ArchiveFormat? {
             val lower = fileName.lowercase(Locale.US)
@@ -41,6 +54,9 @@ enum class ArchiveFormat(val label: String, val extension: String) {
                 lower.endsWith(".zip") -> ZIP
                 lower.endsWith(".7z") -> SEVEN_Z
                 lower.endsWith(".tar.gz") || lower.endsWith(".tgz") -> TAR_GZ
+                lower.endsWith(".tar.bz2") || lower.endsWith(".tbz2") -> TAR_BZ2
+                lower.endsWith(".tar.xz") || lower.endsWith(".txz") -> TAR_XZ
+                lower.endsWith(".tar.zst") || lower.endsWith(".tzst") -> TAR_ZST
                 lower.endsWith(".tar") -> TAR
                 else -> null
             }
@@ -183,7 +199,8 @@ class ArchiveManager {
             val planned = planEntries(sources, target.canonicalFile, temp.canonicalFile)
             when (format) {
                 ArchiveFormat.ZIP -> writeZip(temp, planned)
-                ArchiveFormat.TAR, ArchiveFormat.TAR_GZ -> writeTar(temp, planned, format == ArchiveFormat.TAR_GZ)
+                ArchiveFormat.TAR, ArchiveFormat.TAR_GZ, ArchiveFormat.TAR_BZ2, ArchiveFormat.TAR_XZ, ArchiveFormat.TAR_ZST ->
+                    writeTar(temp, planned, format)
                 ArchiveFormat.SEVEN_Z -> writeSevenZ(temp, planned)
             }
             try {
@@ -248,6 +265,7 @@ class ArchiveManager {
     private fun writeZip(target: File, entries: List<PlannedEntry>) {
         ZipArchiveOutputStream(target).use { output ->
             output.setLevel(Deflater.DEFAULT_COMPRESSION)
+            output.setUseZip64(Zip64Mode.AsNeeded)
             for (planned in entries) {
                 val entry = ZipArchiveEntry(if (planned.isDirectory) planned.name.trimEnd('/') + "/" else planned.name)
                 if (!planned.isDirectory) entry.size = planned.size
@@ -262,9 +280,15 @@ class ArchiveManager {
         }
     }
 
-    private fun writeTar(target: File, entries: List<PlannedEntry>, gzip: Boolean) {
-        val fileStream = FileOutputStream(target)
-        val compressed: OutputStream = if (gzip) GzipCompressorOutputStream(BufferedOutputStream(fileStream)) else fileStream
+    private fun writeTar(target: File, entries: List<PlannedEntry>, format: ArchiveFormat) {
+        val buffered = BufferedOutputStream(FileOutputStream(target))
+        val compressed: OutputStream = when (format) {
+            ArchiveFormat.TAR_GZ -> GzipCompressorOutputStream(buffered)
+            ArchiveFormat.TAR_BZ2 -> BZip2CompressorOutputStream(buffered)
+            ArchiveFormat.TAR_XZ -> XZCompressorOutputStream(buffered)
+            ArchiveFormat.TAR_ZST -> ZstdCompressorOutputStream(buffered)
+            else -> buffered
+        }
         TarArchiveOutputStream(compressed).use { output ->
             output.setLongFileMode(TarArchiveOutputStream.LONGFILE_POSIX)
             for (planned in entries) {
@@ -329,9 +353,15 @@ class ArchiveManager {
                 }
             }
 
-            ArchiveFormat.TAR, ArchiveFormat.TAR_GZ -> {
+            ArchiveFormat.TAR, ArchiveFormat.TAR_GZ, ArchiveFormat.TAR_BZ2, ArchiveFormat.TAR_XZ, ArchiveFormat.TAR_ZST -> {
                 val fileInput = BufferedInputStream(FileInputStream(archive))
-                val tarInput: InputStream = if (format == ArchiveFormat.TAR_GZ) GzipCompressorInputStream(fileInput) else fileInput
+                val tarInput: InputStream = when (format) {
+                    ArchiveFormat.TAR_GZ -> GzipCompressorInputStream(fileInput)
+                    ArchiveFormat.TAR_BZ2 -> BZip2CompressorInputStream(fileInput)
+                    ArchiveFormat.TAR_XZ -> XZCompressorInputStream(fileInput)
+                    ArchiveFormat.TAR_ZST -> ZstdCompressorInputStream(fileInput)
+                    else -> fileInput
+                }
                 TarArchiveInputStream(tarInput).use { input ->
                     while (true) {
                         val entry = input.nextEntry ?: break
@@ -389,8 +419,129 @@ class ArchiveManager {
         }
     }
 
+    /** Adds a file to a ZIP archive, replacing an existing entry with the same path. */
+    fun addOrReplaceZipEntry(archive: File, source: File, entryName: String) {
+        requireZip(archive)
+        if (!source.isFile) throw IOException("Choose a file to add to the archive.")
+        val safeName = safeRelativePath(entryName) ?: throw IOException("Invalid archive entry name: $entryName")
+        rewriteZip(archive) { writer ->
+            var replaced = false
+            zipEntries(archive) { rawName, isDirectory, lastModified, input ->
+                val name = normalizeEntryName(rawName)
+                if (name.equals(safeName, ignoreCase = false)) {
+                    replaced = true
+                    return@zipEntries
+                }
+                writeZipEntry(writer, name, isDirectory, lastModified, input)
+            }
+            source.inputStream().use { input ->
+                writeZipEntry(writer, safeName, isDirectory = false, lastModified = source.lastModified(), input = input)
+            }
+            if (!replaced) Unit
+        }
+    }
+
+    fun deleteZipEntry(archive: File, entryPath: String) {
+        requireZip(archive)
+        val target = safeRelativePath(entryPath) ?: throw IOException("Invalid archive entry: $entryPath")
+        var removed = false
+        rewriteZip(archive) { writer ->
+            zipEntries(archive) { rawName, isDirectory, lastModified, input ->
+                val name = normalizeEntryName(rawName)
+                if (name == target) {
+                    removed = true
+                    return@zipEntries
+                }
+                writeZipEntry(writer, name, isDirectory, lastModified, input)
+            }
+        }
+        if (!removed) throw IOException("Entry not found in archive: $entryPath")
+    }
+
+    fun renameZipEntry(archive: File, entryPath: String, newPath: String) {
+        requireZip(archive)
+        val from = safeRelativePath(entryPath) ?: throw IOException("Invalid archive entry: $entryPath")
+        val to = safeRelativePath(newPath) ?: throw IOException("Invalid archive entry name: $newPath")
+        if (from == to) return
+        val existing = listing(archive).entries.map { it.path }.toSet()
+        if (to in existing) throw IOException("An archive entry named $to already exists.")
+        var renamed = false
+        rewriteZip(archive) { writer ->
+            zipEntries(archive) { rawName, isDirectory, lastModified, input ->
+                val name = normalizeEntryName(rawName)
+                if (name == from) {
+                    renamed = true
+                    writeZipEntry(writer, to, isDirectory, lastModified, input)
+                } else {
+                    writeZipEntry(writer, name, isDirectory, lastModified, input)
+                }
+            }
+        }
+        if (!renamed) throw IOException("Entry not found in archive: $entryPath")
+    }
+
+    private fun requireZip(archive: File) {
+        if (!archive.isFile) throw IOException("Archive not found: ${archive.name}")
+        if (ArchiveFormat.detect(archive.name) != ArchiveFormat.ZIP) throw IOException("In-place archive editing is available for ZIP files.")
+    }
+
+    private fun rewriteZip(archive: File, block: (ZipArchiveOutputStream) -> Unit) {
+        val parent = archive.parentFile ?: throw IOException("Invalid archive location.")
+        val temp = File(parent, ".${archive.name}.${System.nanoTime()}.part")
+        try {
+            ZipArchiveOutputStream(temp).use { writer ->
+                writer.setLevel(Deflater.DEFAULT_COMPRESSION)
+                writer.setUseZip64(Zip64Mode.AsNeeded)
+                block(writer)
+                writer.finish()
+            }
+            try {
+                Files.move(temp.toPath(), archive.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(temp.toPath(), archive.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        } catch (error: Throwable) {
+            temp.delete()
+            throw error
+        }
+    }
+
+    private fun zipEntries(
+        archive: File,
+        visitor: (name: String, isDirectory: Boolean, lastModified: Long, input: InputStream) -> Unit,
+    ) {
+        ZipArchiveInputStream(BufferedInputStream(FileInputStream(archive))).use { input ->
+            while (true) {
+                val entry = input.nextEntry ?: break
+                val name = normalizeEntryName(entry.name)
+                if (name.isEmpty()) continue
+                if (entry.isDirectory) {
+                    visitor(name, true, entry.time, InputStream.nullInputStream())
+                } else if (!entry.isUnixSymlink) {
+                    visitor(name, false, entry.time, input)
+                }
+            }
+        }
+    }
+
+    private fun writeZipEntry(
+        writer: ZipArchiveOutputStream,
+        name: String,
+        isDirectory: Boolean,
+        lastModified: Long,
+        input: InputStream,
+    ) {
+        val entry = ZipArchiveEntry(if (isDirectory) name.trimEnd('/') + "/" else name)
+        if (lastModified > 0L) entry.time = lastModified
+        writer.putArchiveEntry(entry)
+        if (!isDirectory) input.copyTo(writer, DEFAULT_BUFFER_SIZE)
+        writer.closeArchiveEntry()
+    }
+
     private fun formatOf(archive: File): ArchiveFormat =
-        ArchiveFormat.detect(archive.name) ?: throw IOException("Unsupported archive format: ${archive.name}")
+        ArchiveFormat.detect(archive.name)
+            ?: if (archive.name.lowercase(Locale.US).endsWith(".apk")) ArchiveFormat.ZIP else null
+            ?: throw IOException("Unsupported archive format: ${archive.name}")
 
     private fun normalizeEntryName(raw: String): String =
         raw.replace('\\', '/').trimStart('/').trimEnd('/')

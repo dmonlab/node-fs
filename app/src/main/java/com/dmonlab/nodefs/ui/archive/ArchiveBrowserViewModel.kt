@@ -6,7 +6,9 @@ import androidx.lifecycle.viewModelScope
 import com.dmonlab.nodefs.AppContainer
 import com.dmonlab.nodefs.data.ArchiveEntryInfo
 import com.dmonlab.nodefs.data.ArchiveListing
+import com.dmonlab.nodefs.data.ApkInspector
 import com.dmonlab.nodefs.data.FileOps
+import com.dmonlab.nodefs.data.model.ApkInfo
 import com.dmonlab.nodefs.data.model.OperationType
 import com.dmonlab.nodefs.data.model.TimestampFormat
 import kotlinx.coroutines.Dispatchers
@@ -29,6 +31,8 @@ data class ArchiveUiState(
     val error: String? = null,
     val listing: ArchiveListing? = null,
     val previewingPath: String? = null,
+    val apkInfo: ApkInfo? = null,
+    val editing: Boolean = false,
     val timestampFormat: TimestampFormat = TimestampFormat.DATE_ONLY,
 )
 
@@ -67,9 +71,14 @@ class ArchiveBrowserViewModel(
         viewModelScope.launch {
             _state.update { it.copy(loading = true, error = null) }
             runCatching {
-                withContext(Dispatchers.IO) { container.archiveManager.listing(File(path)) }
-            }.onSuccess { listing ->
-                _state.update { it.copy(loading = false, listing = listing, error = null) }
+                withContext(Dispatchers.IO) {
+                    val archive = File(path)
+                    val listing = container.archiveManager.listing(archive)
+                    val apk = if (path.lowercase().endsWith(".apk")) ApkInspector.inspect(container.app, path) else null
+                    listing to apk
+                }
+            }.onSuccess { (listing, apk) ->
+                _state.update { it.copy(loading = false, listing = listing, apkInfo = apk, error = null) }
             }.onFailure { error ->
                 _state.update {
                     it.copy(
@@ -123,6 +132,69 @@ class ArchiveBrowserViewModel(
                 container.messages.show("Staged extraction to ${File(destinationDir).name.ifBlank { destinationDir }} · run Queue to extract")
             }.onFailure { error ->
                 container.messages.show(error.message ?: "Could not stage the extraction.")
+            }
+        }
+    }
+
+    fun onMessage(message: String) {
+        container.messages.show(message)
+    }
+
+    fun addOrReplaceZipEntry(source: File, entryName: String) {
+        if (_state.value.editing) return
+        viewModelScope.launch {
+            _state.update { it.copy(editing = true) }
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    container.archiveManager.addOrReplaceZipEntry(File(path), source, entryName)
+                }
+            }.onSuccess {
+                container.messages.show("Saved $entryName to the archive")
+                _state.update { it.copy(editing = false) }
+                load()
+            }.onFailure { error ->
+                _state.update { it.copy(editing = false) }
+                container.messages.show(error.message ?: "Couldn't update the archive.")
+            }
+        }
+    }
+
+    fun deleteZipEntry(entry: ArchiveEntryInfo) {
+        if (_state.value.editing) return
+        viewModelScope.launch {
+            _state.update { it.copy(editing = true) }
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    container.archiveManager.deleteZipEntry(File(path), entry.path)
+                }
+            }.onSuccess {
+                container.messages.show("Removed ${entry.path} from the archive")
+                _state.update { it.copy(editing = false) }
+                load()
+            }.onFailure { error ->
+                _state.update { it.copy(editing = false) }
+                container.messages.show(error.message ?: "Couldn't remove that entry.")
+            }
+        }
+    }
+
+    fun renameZipEntry(entry: ArchiveEntryInfo, newPath: String) {
+        if (_state.value.editing) return
+        val cleaned = newPath.trim()
+        if (cleaned.isEmpty()) return
+        viewModelScope.launch {
+            _state.update { it.copy(editing = true) }
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    container.archiveManager.renameZipEntry(File(path), entry.path, cleaned)
+                }
+            }.onSuccess {
+                container.messages.show("Renamed archive entry to $cleaned")
+                _state.update { it.copy(editing = false) }
+                load()
+            }.onFailure { error ->
+                _state.update { it.copy(editing = false) }
+                container.messages.show(error.message ?: "Couldn't rename that entry.")
             }
         }
     }

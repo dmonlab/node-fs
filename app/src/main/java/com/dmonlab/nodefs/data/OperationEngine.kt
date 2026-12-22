@@ -51,6 +51,7 @@ class OperationEngine(
     private fun executeInner(operation: PendingOperation, policy: ConflictPolicy?): EngineOutcome {
         return when (operation.type) {
             OperationType.COPY -> transfer(operation, policy, move = false, verb = "Copied")
+            OperationType.DUPLICATE -> duplicate(operation)
             OperationType.CUT -> transfer(operation, policy, move = true, verb = "Cut")
             OperationType.MOVE -> transfer(operation, policy, move = true, verb = "Moved")
             OperationType.RENAME -> rename(operation, policy)
@@ -58,6 +59,15 @@ class OperationEngine(
             OperationType.COMPRESS -> compress(operation, policy)
             OperationType.EXTRACT -> extract(operation, policy)
         }
+    }
+
+    private fun duplicate(operation: PendingOperation): EngineOutcome {
+        val source = File(singleSource(operation))
+        if (!FileOps.existsNoFollow(source)) throw IOException("${source.name} no longer exists.")
+        val parent = source.parentFile ?: throw IOException("Can't duplicate this location.")
+        val target = FileOps.uniqueDestination(parent, source.name, source.isDirectory)
+        FileOps.copyPath(source, target)
+        return EngineOutcome.Success("Duplicated ${source.name}", target.absolutePath)
     }
 
     private fun transfer(operation: PendingOperation, policy: ConflictPolicy?, move: Boolean, verb: String): EngineOutcome {
