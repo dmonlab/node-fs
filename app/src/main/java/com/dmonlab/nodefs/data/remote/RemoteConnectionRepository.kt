@@ -37,10 +37,17 @@ class RemoteConnectionRepository(
             RemoteType.CLOUD -> draft.rootPath.trim()
             else -> normalizeRemotePath(draft.rootPath)
         }
+        val privateKeyPath = if (type == RemoteType.SFTP) draft.privateKeyPath.trim() else ""
         val encryptedPassword = when {
-            type == RemoteType.CLOUD -> ""
+            type == RemoteType.CLOUD || (type == RemoteType.SFTP && privateKeyPath.isNotEmpty()) -> ""
             draft.password.isNotEmpty() -> vault.encrypt(draft.password)
-            existing != null && existing.type == type.name -> existing.encryptedPassword
+            existing != null && existing.type == type.name && existing.privateKeyPath == privateKeyPath -> existing.encryptedPassword
+            else -> ""
+        }
+        val encryptedPassphrase = when {
+            type != RemoteType.SFTP || privateKeyPath.isEmpty() -> ""
+            draft.passphrase.isNotEmpty() -> vault.encrypt(draft.passphrase)
+            existing != null && existing.type == type.name && existing.privateKeyPath == privateKeyPath -> existing.encryptedPassphrase
             else -> ""
         }
         val sameTarget = existing != null &&
@@ -57,6 +64,8 @@ class RemoteConnectionRepository(
             rootPath = rootPath,
             useTls = if (type == RemoteType.WEBDAV) draft.useTls else true,
             hostKeyFingerprint = fingerprint,
+            privateKeyPath = privateKeyPath,
+            encryptedPassphrase = encryptedPassphrase,
             createdAt = existing?.createdAt ?: now,
             updatedAt = now,
         )
@@ -74,7 +83,16 @@ class RemoteConnectionRepository(
         } catch (error: Throwable) {
             throw IOException("Couldn't decrypt the saved password. Edit the connection and enter it again.", error)
         }
-        return factory.open(connection, password, onHostKeyLearned)
+        val passphrase = if (connection.encryptedPassphrase.isNotBlank()) {
+            try {
+                vault.decrypt(connection.encryptedPassphrase)
+            } catch (error: Throwable) {
+                throw IOException("Couldn't decrypt the saved key passphrase. Edit the connection and enter it again.", error)
+            }
+        } else {
+            ""
+        }
+        return factory.open(connection, password, passphrase, onHostKeyLearned)
     }
 
     fun rememberHostKeyAsync(id: Long, fingerprint: String) {
@@ -97,12 +115,22 @@ class RemoteConnectionRepository(
         val port = effectivePort(type, draft.port, draft.useTls)
         val username = if (type == RemoteType.CLOUD) "" else draft.username.trim()
         val rootPath = if (type == RemoteType.CLOUD) draft.rootPath.trim() else normalizeRemotePath(draft.rootPath)
+        val privateKeyPath = if (type == RemoteType.SFTP) draft.privateKeyPath.trim() else ""
         val sameTarget = existing != null &&
-            existing.type == type.name && existing.host == host && existing.port == port && existing.username == username
+            existing.type == type.name && existing.host == host && existing.port == port && existing.username == username &&
+            existing.privateKeyPath == privateKeyPath
         val password = when {
-            type == RemoteType.CLOUD -> ""
+            type == RemoteType.CLOUD || (type == RemoteType.SFTP && privateKeyPath.isNotEmpty()) -> ""
             draft.password.isNotEmpty() -> draft.password
             sameTarget -> existing?.encryptedPassword?.let { encrypted ->
+                runCatching { vault.decrypt(encrypted) }.getOrDefault("")
+            } ?: ""
+            else -> ""
+        }
+        val passphrase = when {
+            type != RemoteType.SFTP || privateKeyPath.isEmpty() -> ""
+            draft.passphrase.isNotEmpty() -> draft.passphrase
+            sameTarget -> existing?.encryptedPassphrase?.let { encrypted ->
                 runCatching { vault.decrypt(encrypted) }.getOrDefault("")
             } ?: ""
             else -> ""
@@ -118,8 +146,10 @@ class RemoteConnectionRepository(
             rootPath = rootPath,
             useTls = if (type == RemoteType.WEBDAV) draft.useTls else true,
             hostKeyFingerprint = if (sameTarget) existing?.hostKeyFingerprint.orEmpty() else "",
+            privateKeyPath = privateKeyPath,
+            encryptedPassphrase = "",
         )
-        return factory.open(candidate, password, onHostKeyLearned = {}).use { backend ->
+        return factory.open(candidate, password, passphrase, onHostKeyLearned = {}).use { backend ->
             backend.list(candidate.startPath()).size
         }
     }

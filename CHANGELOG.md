@@ -5,6 +5,9 @@ All notable changes to Node FS are documented here. The `## <version>` section m
 
 ## Unreleased
 
+- Added a local LAN sharing server (HTTP + WebDAV GET/HEAD/PROPFIND, optional PUT/DELETE/MKCOL) with Basic auth, read-only mode, folder picker, foreground-service notification and Settings controls.
+- Added SFTP private-key authentication (OpenSSH/PEM key path plus optional encrypted passphrase) alongside password authentication, with Room schema migration 1 → 2 for connection credentials.
+- Added connection grouping filters (Storage vs Transfer) and Duplicate connection in Network management.
 - Added Duplicate as a staged queue action available beside Copy/Cut/Move.
 - Added queue pause-after-current control while a run is in progress.
 - Extended archive support with ZIP64 output, TAR.BZ2, TAR.XZ and TAR.ZST (Zstandard) creation/listing/extraction.

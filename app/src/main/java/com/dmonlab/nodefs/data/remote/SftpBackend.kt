@@ -21,6 +21,8 @@ class SftpBackend(
     username: String,
     password: String,
     expectedFingerprint: String?,
+    privateKeyPath: String = "",
+    passphrase: String = "",
     onHostKeyLearned: (String) -> Unit,
 ) : RemoteBackend {
     private val ssh = SSHClient()
@@ -47,7 +49,18 @@ class SftpBackend(
         try {
             ssh.connect(host, port)
             try {
-                ssh.authPassword(username, password)
+                val keyFile = privateKeyPath.trim().takeIf { it.isNotEmpty() }?.let(::File)
+                if (keyFile != null) {
+                    if (!keyFile.isFile) throw IOException("Private key file not found: ${keyFile.absolutePath}")
+                    val provider = if (passphrase.isNotEmpty()) {
+                        ssh.loadKeys(keyFile.absolutePath, passphrase.toCharArray())
+                    } else {
+                        ssh.loadKeys(keyFile.absolutePath)
+                    }
+                    ssh.authPublickey(username, provider)
+                } else {
+                    ssh.authPassword(username, password)
+                }
             } catch (error: Throwable) {
                 throw IOException(error.message?.takeIf { it.isNotBlank() } ?: "SFTP authentication failed.", error)
             }

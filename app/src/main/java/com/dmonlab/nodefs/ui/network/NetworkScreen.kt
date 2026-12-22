@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -63,6 +64,7 @@ import com.dmonlab.nodefs.data.db.RemoteConnectionEntity
 import com.dmonlab.nodefs.data.remote.ConnectionDraft
 import com.dmonlab.nodefs.data.remote.RemoteType
 import com.dmonlab.nodefs.data.remote.effectivePort
+import com.dmonlab.nodefs.data.remote.isStorageCardSource
 import com.dmonlab.nodefs.data.remote.remoteType
 import com.dmonlab.nodefs.data.remote.startPath
 import com.dmonlab.nodefs.data.remote.validateConnectionDraft
@@ -83,6 +85,8 @@ private fun newDraft(): ConnectionDraft = ConnectionDraft(
     password = "",
     rootPath = "/",
     useTls = true,
+    privateKeyPath = "",
+    passphrase = "",
 )
 
 private fun RemoteConnectionEntity.toDraft(): ConnectionDraft = ConnectionDraft(
@@ -95,6 +99,8 @@ private fun RemoteConnectionEntity.toDraft(): ConnectionDraft = ConnectionDraft(
     password = "",
     rootPath = rootPath,
     useTls = useTls,
+    privateKeyPath = privateKeyPath,
+    passphrase = "",
 )
 
 private fun connectionAddress(connection: RemoteConnectionEntity): String {
@@ -115,6 +121,14 @@ fun NetworkScreen(
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
     var editor by remember { mutableStateOf<ConnectionDraft?>(null) }
     var pendingDelete by remember { mutableStateOf<RemoteConnectionEntity?>(null) }
+    var connectionFilter by remember { mutableStateOf("All") }
+    val visibleConnections = connections.filter { connection ->
+        when (connectionFilter) {
+            "Storage" -> connection.isStorageCardSource()
+            "Transfer" -> !connection.isStorageCardSource()
+            else -> true
+        }
+    }
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
@@ -164,13 +178,52 @@ fun NetworkScreen(
                     )
                 }
             } else {
-                items(connections, key = { it.id }) { connection ->
+                item(key = "connection-filters") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf("All", "Storage", "Transfer").forEach { option ->
+                            val count = when (option) {
+                                "Storage" -> connections.count { it.isStorageCardSource() }
+                                "Transfer" -> connections.count { !it.isStorageCardSource() }
+                                else -> connections.size
+                            }
+                            FilterChip(
+                                selected = connectionFilter == option,
+                                onClick = { connectionFilter = option },
+                                label = { Text("$option ($count)") },
+                            )
+                        }
+                    }
+                }
+                if (visibleConnections.isEmpty()) {
+                    item(key = "connection-filter-empty") {
+                        EmptyState(
+                            icon = R.drawable.ic_cloud,
+                            title = "No connections in this group",
+                            message = "Storage groups SMB, WebDAV and cloud drives; Transfer groups SFTP, FTP and FTPS.",
+                        )
+                    }
+                }
+                items(visibleConnections, key = { it.id }) { connection ->
                     ConnectionCard(
                         connection = connection,
                         onClick = { onOpenConnection(connection) },
                         onEdit = {
                             viewModel.clearTest()
                             editor = connection.toDraft()
+                        },
+                        onDuplicate = {
+                            viewModel.clearTest()
+                            editor = connection.toDraft().copy(
+                                id = null,
+                                name = "${connection.name} copy",
+                                password = "",
+                                passphrase = "",
+                            )
                         },
                         onDelete = { pendingDelete = connection },
                     )
@@ -239,6 +292,7 @@ private fun ConnectionCard(
     connection: RemoteConnectionEntity,
     onClick: () -> Unit,
     onEdit: () -> Unit,
+    onDuplicate: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -310,6 +364,14 @@ private fun ConnectionCard(
                 onClick = {
                     menuExpanded = false
                     onEdit()
+                },
+            )
+            TrayActionItem(
+                label = "Duplicate connection",
+                icon = R.drawable.ic_copy,
+                onClick = {
+                    menuExpanded = false
+                    onDuplicate()
                 },
             )
             TrayActionItem(
@@ -468,6 +530,8 @@ private fun ConnectionEditorDialog(
                                                 password = if (type == RemoteType.CLOUD) "" else draft.password,
                                                 rootPath = defaultRootPath(type),
                                                 useTls = true,
+                                                privateKeyPath = if (type == RemoteType.SFTP) draft.privateKeyPath else "",
+                                                passphrase = if (type == RemoteType.SFTP) draft.passphrase else "",
                                             ),
                                         )
                                     }
@@ -602,6 +666,30 @@ private fun ConnectionEditorDialog(
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (draft.type == RemoteType.SFTP) {
+                    OutlinedTextField(
+                        value = draft.privateKeyPath,
+                        onValueChange = { update(draft.copy(privateKeyPath = it)) },
+                        label = { Text("Private key file (optional)") },
+                        placeholder = { Text("/storage/emulated/0/Download/id_ed25519") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        supportingText = { Text("OpenSSH or PEM key. Leave blank to use the password above.") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (draft.privateKeyPath.isNotBlank()) {
+                        OutlinedTextField(
+                            value = draft.passphrase,
+                            onValueChange = { update(draft.copy(passphrase = it)) },
+                            label = { Text("Key passphrase (optional)") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
+                            visualTransformation = PasswordVisualTransformation(),
+                            supportingText = { Text(if (isEditing) "Leave blank to keep a saved passphrase." else "Stored encrypted with the Android Keystore.") },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
                 if (draft.type == RemoteType.WEBDAV) {
                     Surface(
                         shape = RoundedCornerShape(20.dp),

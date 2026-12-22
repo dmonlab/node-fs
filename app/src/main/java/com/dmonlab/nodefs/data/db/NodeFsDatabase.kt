@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
@@ -12,7 +14,7 @@ import androidx.room.RoomDatabase
         PendingOperationEntity::class,
         TrashItemEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class NodeFsDatabase : RoomDatabase() {
@@ -22,8 +24,16 @@ abstract class NodeFsDatabase : RoomDatabase() {
     abstract fun trashItemDao(): TrashItemDao
 
     companion object {
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE remote_connections ADD COLUMN privateKeyPath TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE remote_connections ADD COLUMN encryptedPassphrase TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun create(context: Context): NodeFsDatabase =
             Room.databaseBuilder(context.applicationContext, NodeFsDatabase::class.java, "nodefs.db")
+                .addMigrations(MIGRATION_1_2)
                 .build()
     }
 }

@@ -103,6 +103,8 @@ data class ConnectionDraft(
     val password: String = "",
     val rootPath: String = "",
     val useTls: Boolean = true,
+    val privateKeyPath: String = "",
+    val passphrase: String = "",
 )
 
 fun effectivePort(type: RemoteType, rawPort: String, useTls: Boolean): Int {
@@ -131,7 +133,13 @@ fun validateConnectionDraft(draft: ConnectionDraft): String? {
         if (port == null || port !in 1..65535) return "Port must be a number between 1 and 65535."
     }
     return when (draft.type) {
-        RemoteType.SFTP, RemoteType.FTP, RemoteType.FTPS -> if (draft.username.isBlank()) "Username is required." else null
+        RemoteType.SFTP -> when {
+        draft.username.isBlank() -> "Username is required."
+        draft.privateKeyPath.isNotBlank() && draft.password.isNotBlank() ->
+            "Choose password authentication or a private key, not both."
+        else -> null
+    }
+    RemoteType.FTP, RemoteType.FTPS -> if (draft.username.isBlank()) "Username is required." else null
         RemoteType.SMB -> if (normalizeRemotePath(draft.rootPath) == "/") {
             "Enter the share name first, for example media or media/Photos."
         } else {

@@ -19,6 +19,10 @@ data class RemoteConnectionEntity(
     val useTls: Boolean = true,
     /** Trust-on-first-use SHA-256 fingerprint for SFTP host keys; empty until the first connect. */
     val hostKeyFingerprint: String = "",
+    /** Optional SFTP private key file path (OpenSSH/PEM). */
+    val privateKeyPath: String = "",
+    /** Encrypted passphrase for the SFTP private key. */
+    val encryptedPassphrase: String = "",
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L,
 )

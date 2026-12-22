@@ -8,6 +8,7 @@ class RemoteBackendFactory(private val context: Context) {
     fun open(
         connection: RemoteConnectionEntity,
         password: String,
+        passphrase: String = "",
         onHostKeyLearned: (String) -> Unit = {},
     ): RemoteBackend {
         return when (val type = connection.remoteType()) {
@@ -17,6 +18,8 @@ class RemoteBackendFactory(private val context: Context) {
                 username = connection.username,
                 password = password,
                 expectedFingerprint = connection.fingerprintOrNull(),
+                privateKeyPath = connection.privateKeyPath,
+                passphrase = passphrase,
                 onHostKeyLearned = onHostKeyLearned,
             )
 

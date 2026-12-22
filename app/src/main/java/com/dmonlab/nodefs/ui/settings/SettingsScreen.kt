@@ -16,11 +16,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -48,6 +51,8 @@ import com.dmonlab.nodefs.AppContainer
 import com.dmonlab.nodefs.BuildConfig
 import com.dmonlab.nodefs.R
 import com.dmonlab.nodefs.data.FileFormats
+import com.dmonlab.nodefs.data.LocalServerConfig
+import com.dmonlab.nodefs.data.LocalServerManager
 import com.dmonlab.nodefs.data.StorageAccess
 import com.dmonlab.nodefs.data.model.AppSettings
 import com.dmonlab.nodefs.data.model.MaterialYouStyle
@@ -58,6 +63,8 @@ import com.dmonlab.nodefs.data.model.SortOrder
 import com.dmonlab.nodefs.data.model.ThemeMode
 import com.dmonlab.nodefs.data.model.TimestampFormat
 import com.dmonlab.nodefs.data.model.ViewMode
+import com.dmonlab.nodefs.service.LocalServerService
+import com.dmonlab.nodefs.ui.browse.FolderPickerSheet
 import com.dmonlab.nodefs.ui.components.BackIconButton
 import com.dmonlab.nodefs.ui.components.NodeFsBrandMark
 import com.dmonlab.nodefs.ui.components.NodeFsIconTile
@@ -74,6 +81,13 @@ fun SettingsScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var accessGranted by remember { mutableStateOf(StorageAccess.hasFullAccess(context)) }
+    val serverState by LocalServerManager.state.collectAsStateWithLifecycle()
+    var serverRoot by remember { mutableStateOf(container.localRepository.downloadsDirectory().absolutePath) }
+    var serverPort by remember { mutableStateOf(LocalServerManager.state.value.port.toString()) }
+    var serverUser by remember { mutableStateOf(LocalServerManager.state.value.username) }
+    var serverPassword by remember { mutableStateOf(LocalServerManager.state.value.password) }
+    var serverReadOnly by remember { mutableStateOf(LocalServerManager.state.value.readOnly) }
+    var choosingServerRoot by remember { mutableStateOf(false) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -363,6 +377,135 @@ fun SettingsScreen(
                 }
             }
 
+            item(key = "sharing") {
+                SettingsSection(title = "Local sharing server") {
+                    Text("HTTP / WebDAV share", style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Share a folder over the local network with optional HTTP Basic authentication and a read-only mode. Runs as a foreground service with a notification.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = if (serverState.running) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = if (serverState.running) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Text(
+                                text = if (serverState.running) "Sharing on port ${serverState.port}" else "Server stopped",
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            if (serverState.running) {
+                                Text(
+                                    text = buildList {
+                                        LocalServerManager.localAddresses().forEach { add("http://$it:${serverState.port}") }
+                                        add("http://127.0.0.1:${serverState.port}")
+                                    }.joinToString(" · "),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                Text(
+                                    text = "Folder: ${serverState.rootPath} · ${if (serverState.readOnly) "read-only" else "read/write"}${if (serverState.username.isNotBlank()) " · user ${serverState.username}" else " · no auth"}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                            serverState.lastError?.let { error ->
+                                Spacer(Modifier.height(4.dp))
+                                Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Shared folder", style = MaterialTheme.typography.titleSmall)
+                                Text(serverRoot, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            OutlinedButton(onClick = { choosingServerRoot = true }, enabled = !serverState.running) {
+                                Text("Choose…")
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = serverPort,
+                            onValueChange = { value -> if (value.length <= 5 && value.all { it.isDigit() }) serverPort = value },
+                            label = { Text("Port") },
+                            singleLine = true,
+                            enabled = !serverState.running,
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedTextField(
+                            value = serverUser,
+                            onValueChange = { serverUser = it },
+                            label = { Text("Username") },
+                            singleLine = true,
+                            enabled = !serverState.running,
+                            modifier = Modifier.weight(1.5f),
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = serverPassword,
+                        onValueChange = { serverPassword = it },
+                        label = { Text("Password") },
+                        singleLine = true,
+                        enabled = !serverState.running,
+                        supportingText = { Text("Leave username and password blank to disable authentication.") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Read-only", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Reject PUT, DELETE and MKCOL from clients.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = serverReadOnly,
+                            onCheckedChange = { serverReadOnly = it },
+                            enabled = !serverState.running,
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (serverState.running) {
+                            OutlinedButton(onClick = { LocalServerService.stop(context) }) { Text("Stop server") }
+                        } else {
+                            Button(
+                                onClick = {
+                                    LocalServerService.start(
+                                        context,
+                                        LocalServerConfig(
+                                            rootPath = serverRoot,
+                                            port = serverPort.toIntOrNull() ?: 8080,
+                                            username = serverUser.trim(),
+                                            password = serverPassword,
+                                            readOnly = serverReadOnly,
+                                        ),
+                                    )
+                                },
+                            ) { Text("Start server") }
+                        }
+                    }
+                }
+            }
+
             item(key = "about") {
                 SettingsSection(title = "About") {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -391,6 +534,20 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+
+    if (choosingServerRoot) {
+        FolderPickerSheet(
+            title = "Choose folder to share",
+            confirmLabel = "Share this folder",
+            startPath = serverRoot,
+            localRepository = container.localRepository,
+            onConfirm = { chosen ->
+                serverRoot = chosen
+                choosingServerRoot = false
+            },
+            onDismiss = { choosingServerRoot = false },
+        )
     }
 }
 
