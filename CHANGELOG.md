@@ -3,7 +3,7 @@
 All notable changes to Node FS are documented here. The `## <version>` section matching
 `versionName` in `app/build.gradle.kts` is published as the GitHub release notes.
 
-## Unreleased
+## 1.1.0
 
 - Added an EPUB preview reader with container/OPF spine ordering, title/author metadata, previous/next chapter controls and a chapter picker.
 - Added HTML preview through a sandboxed local WebView (JavaScript and network loads disabled) and a font specimen viewer for TTF/OTF/TTC files with editable sample text.
