@@ -7,9 +7,11 @@ import com.dmonlab.nodefs.data.ArchiveFormat
 import com.dmonlab.nodefs.data.FileClassifier
 import com.dmonlab.nodefs.data.FileTemplates
 import com.dmonlab.nodefs.data.filterAndSortEntries
+import com.dmonlab.nodefs.data.searchEntries
 import com.dmonlab.nodefs.data.db.RemoteConnectionEntity
 import com.dmonlab.nodefs.data.model.Bookmark
 import com.dmonlab.nodefs.data.model.BrowsePlace
+import com.dmonlab.nodefs.data.model.BrowseTab
 import com.dmonlab.nodefs.data.model.CategorySummary
 import com.dmonlab.nodefs.data.model.FileEntry
 import com.dmonlab.nodefs.data.model.FileFilter
@@ -17,6 +19,7 @@ import com.dmonlab.nodefs.data.model.FileKind
 import com.dmonlab.nodefs.data.model.OperationStatus
 import com.dmonlab.nodefs.data.model.OperationType
 import com.dmonlab.nodefs.data.model.QuickCategory
+import com.dmonlab.nodefs.data.model.RecentLocation
 import com.dmonlab.nodefs.data.model.RefreshControls
 import com.dmonlab.nodefs.data.model.SortDirection
 import com.dmonlab.nodefs.data.model.SortField
@@ -29,6 +32,7 @@ import com.dmonlab.nodefs.data.remote.isStorageCardSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -66,6 +70,15 @@ data class BrowseUiState(
     val sortOrder: SortOrder = SortOrder(),
     val timestampFormat: TimestampFormat = TimestampFormat.DATE_ONLY,
     val refreshControls: RefreshControls = RefreshControls.PULL_ONLY,
+    val showHiddenFiles: Boolean = false,
+    val recentLocations: List<RecentLocation> = emptyList(),
+    val searchHistory: List<String> = emptyList(),
+    val tabs: List<BrowseTab> = listOf(BrowseTab(1L, listOf(BrowsePlace.Home))),
+    val activeTabId: Long = 1L,
+    val searchQuery: String = "",
+    val searchRecursive: Boolean = true,
+    val searchResults: List<FileEntry> = emptyList(),
+    val searching: Boolean = false,
     val accessGranted: Boolean = false,
     val heroDismissed: Boolean = false,
 ) {
@@ -78,7 +91,9 @@ data class BrowseUiState(
         }
     val canGoUp: Boolean get() = stack.size > 1
     val isSelectionMode: Boolean get() = selectedPaths.isNotEmpty()
-    val selectedEntries: List<FileEntry> get() = entries.filter { it.path in selectedPaths }
+    val selectedEntries: List<FileEntry>
+        get() = (entries + searchResults).distinctBy { it.path }.filter { it.path in selectedPaths }
+    val searchActive: Boolean get() = searchQuery.isNotBlank()
     val currentTitle: String
         get() = when (val place = currentPlace) {
             BrowsePlace.Home -> "Node FS"
@@ -120,6 +135,7 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
     val events = _events.asSharedFlow()
 
     private var loadJob: Job? = null
+    private var searchJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -136,6 +152,9 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
                         sortOrder = prefs.sortOrder,
                         timestampFormat = prefs.timestampFormat,
                         refreshControls = prefs.refreshControls,
+                        showHiddenFiles = prefs.showHiddenFiles,
+                        recentLocations = prefs.recentLocations,
+                        searchHistory = prefs.searchHistory,
                         heroDismissed = prefs.heroDismissed,
                     )
                 }
@@ -178,11 +197,17 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
         refreshAccess()
         _state.update { it.copy(refreshing = true) }
         val place = _state.value.currentPlace
-        if (place is BrowsePlace.Home) loadCategorySummary(force = true) else launchLoad(place, resetFilter = false, forceCategory = true)
+        if (place is BrowsePlace.Home) {
+            loadCategorySummary(force = true)
+            if (_state.value.searchActive) scheduleSearch(immediate = true)
+        } else {
+            launchLoad(place, resetFilter = false, forceCategory = true)
+        }
     }
 
     fun goHome() {
         loadJob?.cancel()
+        clearSearchState()
         _state.update {
             it.copy(
                 stack = listOf(BrowsePlace.Home),
@@ -198,11 +223,13 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
                 roots = local.storageRoots(),
             )
         }
+        syncActiveTab()
         loadCategorySummary(force = false)
     }
 
     fun openDirectory(path: String, title: String? = null) {
         val normalized = File(path).absolutePath
+        clearSearchState()
         _state.update { current ->
             current.copy(
                 stack = current.stack + BrowsePlace.Directory(normalized),
@@ -215,7 +242,11 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
                 accessGranted = container.hasFullAccess(),
             )
         }
+        syncActiveTab()
         if (title != null) _state.update { it.copy(roots = it.roots) }
+        val label = title ?: local.storageRoots().firstOrNull { it.path == normalized }?.label
+            ?: File(normalized).name.ifEmpty { normalized }
+        recordRecent(RecentLocation("directory", normalized, label))
         launchLoad(BrowsePlace.Directory(normalized), resetFilter = true, forceCategory = false)
     }
 
@@ -254,6 +285,7 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
     fun openDirectoryByPath(path: String) {
         val stack = buildStackForPath(path)
         val destination = stack.last()
+        clearSearchState()
         _state.update {
             it.copy(
                 stack = stack,
@@ -267,6 +299,11 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
                 roots = local.storageRoots(),
             )
         }
+        syncActiveTab()
+        val normalized = File(path).absolutePath
+        val label = local.storageRoots().firstOrNull { it.path == normalized }?.label
+            ?: File(normalized).name.ifEmpty { normalized }
+        recordRecent(RecentLocation("directory", normalized, label))
         launchLoad(destination, resetFilter = true, forceCategory = false)
     }
 
@@ -275,6 +312,7 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
             openDirectory(local.downloadsDirectory().absolutePath)
             return
         }
+        clearSearchState()
         _state.update { current ->
             current.copy(
                 stack = current.stack + BrowsePlace.Category(category),
@@ -287,6 +325,8 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
                 accessGranted = container.hasFullAccess(),
             )
         }
+        syncActiveTab()
+        recordRecent(RecentLocation("category", category.name, category.title))
         launchLoad(BrowsePlace.Category(category), resetFilter = true, forceCategory = false)
     }
 
@@ -297,6 +337,7 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
             return
         }
         if (current.stack.size <= 1) return
+        clearSearchState()
         val newStack = current.stack.dropLast(1)
         _state.update {
             it.copy(
@@ -309,7 +350,185 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
                 error = null,
             )
         }
+        syncActiveTab()
         launchLoad(newStack.last(), resetFilter = true, forceCategory = false)
+    }
+
+    // ---- Tabs and recents -------------------------------------------------------------------
+
+    private fun syncActiveTab() {
+        val stack = _state.value.stack
+        _state.update { current ->
+            current.copy(
+                tabs = current.tabs.map { tab ->
+                    if (tab.id == current.activeTabId) tab.copy(stack = stack) else tab
+                },
+            )
+        }
+    }
+
+    fun newTab() {
+        val current = _state.value
+        val nextId = (current.tabs.maxOfOrNull { it.id } ?: 0L) + 1L
+        val tab = BrowseTab(nextId, listOf(BrowsePlace.Home))
+        clearSearchState()
+        _state.update {
+            it.copy(
+                tabs = it.tabs + tab,
+                activeTabId = nextId,
+                stack = listOf(BrowsePlace.Home),
+                entries = emptyList(),
+                visibleEntries = emptyList(),
+                availableFilters = listOf(FileFilter.ALL, FileFilter.UNSORTED),
+                selectedFilter = FileFilter.ALL,
+                selectedPaths = emptySet(),
+                loading = false,
+                refreshing = false,
+                error = null,
+            )
+        }
+        loadCategorySummary(force = false)
+    }
+
+    fun selectTab(id: Long) {
+        val current = _state.value
+        if (id == current.activeTabId) return
+        val target = current.tabs.firstOrNull { it.id == id } ?: return
+        clearSearchState()
+        _state.update {
+            it.copy(
+                tabs = it.tabs.map { tab ->
+                    if (tab.id == current.activeTabId) tab.copy(stack = current.stack) else tab
+                },
+                activeTabId = id,
+                stack = target.stack,
+                entries = emptyList(),
+                visibleEntries = emptyList(),
+                availableFilters = listOf(FileFilter.ALL, FileFilter.UNSORTED),
+                selectedFilter = FileFilter.ALL,
+                selectedPaths = emptySet(),
+                loading = false,
+                refreshing = false,
+                error = null,
+            )
+        }
+        val place = target.stack.lastOrNull() ?: BrowsePlace.Home
+        if (place == BrowsePlace.Home) loadCategorySummary(force = false) else launchLoad(place, resetFilter = true, forceCategory = false)
+    }
+
+    fun closeTab(id: Long) {
+        val current = _state.value
+        if (current.tabs.size <= 1) return
+        val remaining = current.tabs.filterNot { it.id == id }
+        if (id != current.activeTabId) {
+            _state.update { it.copy(tabs = remaining) }
+            return
+        }
+        val next = remaining.last()
+        clearSearchState()
+        _state.update {
+            it.copy(
+                tabs = remaining,
+                activeTabId = next.id,
+                stack = next.stack,
+                entries = emptyList(),
+                visibleEntries = emptyList(),
+                availableFilters = listOf(FileFilter.ALL, FileFilter.UNSORTED),
+                selectedFilter = FileFilter.ALL,
+                selectedPaths = emptySet(),
+                loading = false,
+                refreshing = false,
+                error = null,
+            )
+        }
+        val place = next.stack.lastOrNull() ?: BrowsePlace.Home
+        if (place == BrowsePlace.Home) loadCategorySummary(force = false) else launchLoad(place, resetFilter = true, forceCategory = false)
+    }
+
+    fun openRecent(location: RecentLocation) {
+        if (location.kind == "category") {
+            QuickCategory.fromName(location.value)?.let(::openCategory)
+        } else {
+            openDirectoryByPath(location.value)
+        }
+    }
+
+    fun clearRecentLocations() {
+        viewModelScope.launch { runCatching { settings.clearRecent() } }
+    }
+
+    private fun recordRecent(location: RecentLocation) {
+        viewModelScope.launch { runCatching { settings.recordRecent(location) } }
+    }
+
+    // ---- Hidden files and search ------------------------------------------------------------
+
+    fun setShowHiddenFiles(enabled: Boolean) {
+        _state.update { it.copy(showHiddenFiles = enabled) }
+        recomputeVisible()
+        viewModelScope.launch { runCatching { settings.setShowHiddenFiles(enabled) } }
+        if (_state.value.searchActive) scheduleSearch(immediate = true)
+    }
+
+    fun setSearchQuery(query: String) {
+        _state.update { it.copy(searchQuery = query) }
+        if (query.isBlank()) {
+            searchJob?.cancel()
+            _state.update { it.copy(searchResults = emptyList(), searching = false) }
+            recomputeVisible()
+        } else {
+            scheduleSearch(immediate = false)
+        }
+    }
+
+    fun setSearchRecursive(recursive: Boolean) {
+        _state.update { it.copy(searchRecursive = recursive) }
+        if (_state.value.searchActive) scheduleSearch(immediate = true)
+    }
+
+    fun submitSearch() {
+        val query = _state.value.searchQuery.trim()
+        if (query.isNotEmpty()) viewModelScope.launch { runCatching { settings.addSearchHistory(query) } }
+        scheduleSearch(immediate = true)
+    }
+
+    fun clearSearch() {
+        submitSearch()
+        setSearchQuery("")
+    }
+
+    fun clearSearchHistory() {
+        viewModelScope.launch { runCatching { settings.clearSearchHistory() } }
+    }
+
+    private fun clearSearchState() {
+        searchJob?.cancel()
+        _state.update { it.copy(searchQuery = "", searchResults = emptyList(), searching = false) }
+    }
+
+    private fun scheduleSearch(immediate: Boolean) {
+        searchJob?.cancel()
+        val current = _state.value
+        val root = current.currentDirectoryPath
+        val query = current.searchQuery.trim()
+        if (root == null || query.isEmpty()) {
+            _state.update { it.copy(searchResults = emptyList(), searching = false) }
+            recomputeVisible()
+            return
+        }
+        val recursive = current.searchRecursive
+        val includeHidden = current.showHiddenFiles
+        searchJob = viewModelScope.launch {
+            if (!immediate) delay(250)
+            _state.update { it.copy(searching = true) }
+            val results = runCatching {
+                withContext(Dispatchers.IO) { searchEntries(File(root), query, recursive, includeHidden) }
+            }.getOrDefault(emptyList())
+            if (_state.value.searchQuery.trim() == query && _state.value.currentDirectoryPath == root) {
+                _state.update { it.copy(searchResults = results, searching = false) }
+                recomputeVisible()
+            }
+        }
     }
 
     private fun buildStackForPath(path: String): List<BrowsePlace> {
@@ -364,6 +583,7 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
                         )
                     }
                     recomputeVisible()
+                    if (_state.value.searchActive) scheduleSearch(immediate = true)
                     if (place is BrowsePlace.Category && place.category == QuickCategory.TRASH) {
                         viewModelScope.launch { runCatching { queue.purgeExpiredTrash() } }
                     }
@@ -400,14 +620,17 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
 
     private fun recomputeVisible() {
         val current = _state.value
+        val searchActive = current.searchActive
+        val source = if (searchActive) current.searchResults else current.entries
+        val base = if (current.showHiddenFiles) source else source.filterNot { it.name.startsWith(".") }
         val filters = FileClassifier.availableFilters(
-            entries = current.entries,
+            entries = base,
             pinnedKeys = current.pinnedKeys,
-            alwaysShowUnsorted = current.currentPlace is BrowsePlace.Directory,
+            alwaysShowUnsorted = current.currentPlace is BrowsePlace.Directory && !searchActive,
         )
         val filter = current.selectedFilter.takeIf { it in filters } ?: FileFilter.ALL
-        val visible = filterAndSortEntries(current.entries, filter, current.sortOrder, current.pinnedKeys)
-        val existing = current.entries.mapTo(mutableSetOf()) { it.path }
+        val visible = filterAndSortEntries(base, filter, current.sortOrder, current.pinnedKeys)
+        val existing = (current.entries + current.searchResults).mapTo(mutableSetOf()) { it.path }
         _state.update {
             it.copy(
                 availableFilters = filters,
@@ -461,7 +684,7 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
 
     fun startSelection(path: String) {
         _state.update { current ->
-            if (current.entries.none { it.path == path }) current else current.copy(selectedPaths = current.selectedPaths + path)
+            if ((current.entries + current.searchResults).none { it.path == path }) current else current.copy(selectedPaths = current.selectedPaths + path)
         }
     }
 
@@ -471,6 +694,16 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
 
     fun selectAllVisible() {
         _state.update { it.copy(selectedPaths = it.visibleEntries.mapTo(mutableSetOf()) { entry -> entry.path }) }
+    }
+
+    fun invertSelection() {
+        _state.update { current ->
+            val next = current.selectedPaths.toMutableSet()
+            current.visibleEntries.forEach { entry ->
+                if (!next.remove(entry.path)) next.add(entry.path)
+            }
+            current.copy(selectedPaths = next)
+        }
     }
 
     // ---- Opening ----------------------------------------------------------------------------

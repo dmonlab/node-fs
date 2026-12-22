@@ -8,6 +8,7 @@ import com.dmonlab.nodefs.data.model.SortField
 import com.dmonlab.nodefs.data.model.SortOrder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 class FileBrowserLogicTest {
@@ -76,4 +77,36 @@ class FileBrowserLogicTest {
         size = size,
         lastModified = modified,
     )
+}
+
+class SearchEntriesTest {
+    @get:Rule
+    val temp = org.junit.rules.TemporaryFolder()
+
+    @Test
+    fun searchCurrentFolderRespectsHiddenAndQuery() {
+        val root = temp.newFolder("root")
+        java.io.File(root, "Notes.txt").writeText("a")
+        java.io.File(root, "notes-old.md").writeText("b")
+        java.io.File(root, ".hidden-notes").writeText("c")
+        java.io.File(root, "sub").mkdirs()
+        java.io.File(root, "sub/notes-deep.txt").writeText("d")
+
+        val shallow = searchEntries(root, "notes", recursive = false, includeHidden = false)
+        assertEquals(setOf("Notes.txt", "notes-old.md"), shallow.map { it.name }.toSet())
+
+        val recursive = searchEntries(root, "notes", recursive = true, includeHidden = false)
+        assertEquals(setOf("Notes.txt", "notes-old.md", "notes-deep.txt"), recursive.map { it.name }.toSet())
+
+        val withHidden = searchEntries(root, "notes", recursive = false, includeHidden = true)
+        assertTrue(withHidden.any { it.name == ".hidden-notes" })
+    }
+
+    @Test
+    fun searchIgnoresBlankQueriesAndRespectsLimit() {
+        val root = temp.newFolder("limit")
+        (1..10).forEach { java.io.File(root, "match-$it.txt").writeText("x") }
+        assertTrue(searchEntries(root, "  ", recursive = true, includeHidden = true).isEmpty())
+        assertEquals(4, searchEntries(root, "match", recursive = true, includeHidden = true, limit = 4).size)
+    }
 }

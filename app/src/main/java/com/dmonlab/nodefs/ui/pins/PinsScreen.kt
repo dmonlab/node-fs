@@ -1,10 +1,12 @@
 package com.dmonlab.nodefs.ui.pins
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -14,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeTopAppBar
@@ -25,6 +28,9 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -49,6 +55,16 @@ fun PinsScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
+    var category by remember { mutableStateOf("All") }
+    val categories = listOf("All", "Folders", "Files", "Remote")
+    val visibleBookmarks = state.bookmarks.filter { bookmark ->
+        when (category) {
+            "Folders" -> bookmark.remoteId == null && bookmark.isDirectory
+            "Files" -> bookmark.remoteId == null && !bookmark.isDirectory
+            "Remote" -> bookmark.remoteId != null
+            else -> true
+        }
+    }
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
@@ -76,7 +92,37 @@ fun PinsScreen(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                items(state.bookmarks, key = { it.id }) { bookmark ->
+                item(key = "pin-categories") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        categories.forEach { option ->
+                            val count = when (option) {
+                                "Folders" -> state.bookmarks.count { it.remoteId == null && it.isDirectory }
+                                "Files" -> state.bookmarks.count { it.remoteId == null && !it.isDirectory }
+                                "Remote" -> state.bookmarks.count { it.remoteId != null }
+                                else -> state.bookmarks.size
+                            }
+                            FilterChip(
+                                selected = category == option,
+                                onClick = { category = option },
+                                label = { Text("$option ($count)") },
+                            )
+                        }
+                    }
+                }
+                if (visibleBookmarks.isEmpty()) {
+                    item(key = "pin-filter-empty") {
+                        Text(
+                            text = "No pins in this category yet.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 16.dp),
+                        )
+                    }
+                }
+                items(visibleBookmarks, key = { it.id }) { bookmark ->
                     PinnedCard(
                         bookmark = bookmark,
                         subtitle = pinnedSubtitle(bookmark, state.rootLabels),

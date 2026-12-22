@@ -5,6 +5,9 @@ All notable changes to Node FS are documented here. The `## <version>` section m
 
 ## Unreleased
 
+- Added multi-tab browsing, a landscape/tablet dual-pane browser, Recent locations on Home, categorized Pinned filters, and a persistent Show hidden files setting.
+- Added local (current folder or recursive) and remote search with scope chips, recent-search history, filter chips over results, and an empty-state shortcut to clear search.
+- Added Invert selection alongside Select all and selection-aware search results; Home storage cards now show the used percentage.
 - Stabilized the Home header as a compact top app bar that no longer collapses or changes height after scrolling.
 - Matched the latest m3e-template predictive-back motion: 280 ms shared-axis forward slides, 300 ms full-screen scale/fade predictive pop transitions with opaque route surfaces, and progress-seeking back previews for the in-folder stack, remote subfolders and dirty editor.
 - Added explicit Up and connection/storage Root navigation plus Edit directory path entry for local folders and non-cloud remote servers; current paths are tappable.

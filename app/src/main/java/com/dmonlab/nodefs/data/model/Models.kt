@@ -71,6 +71,27 @@ enum class RefreshControls(val label: String) {
     BUTTON_ONLY("Button only"),
 }
 
+data class BrowseTab(
+    val id: Long,
+    val stack: List<BrowsePlace>,
+) {
+    val key: String get() = (stack.lastOrNull() ?: BrowsePlace.Home).let { place ->
+        when (place) {
+            BrowsePlace.Home -> "home"
+            is BrowsePlace.Directory -> place.path
+            is BrowsePlace.Category -> place.category.name
+        }
+    }
+}
+
+data class RecentLocation(
+    val kind: String,
+    val value: String,
+    val title: String,
+) {
+    val key: String get() = "$kind:$value"
+}
+
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColor: Boolean = true,
@@ -79,6 +100,9 @@ data class AppSettings(
     val sortOrder: SortOrder = SortOrder(),
     val timestampFormat: TimestampFormat = TimestampFormat.DATE_ONLY,
     val refreshControls: RefreshControls = RefreshControls.PULL_ONLY,
+    val showHiddenFiles: Boolean = false,
+    val recentLocations: List<RecentLocation> = emptyList(),
+    val searchHistory: List<String> = emptyList(),
     val heroDismissed: Boolean = false,
 )
 

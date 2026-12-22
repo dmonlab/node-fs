@@ -44,12 +44,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import com.dmonlab.nodefs.R
 import com.dmonlab.nodefs.data.FileFormats
 import com.dmonlab.nodefs.data.db.RemoteConnectionEntity
 import com.dmonlab.nodefs.data.model.Bookmark
 import com.dmonlab.nodefs.data.model.FileKind
 import com.dmonlab.nodefs.data.model.QuickCategory
+import com.dmonlab.nodefs.data.model.RecentLocation
 import com.dmonlab.nodefs.data.model.RefreshControls
 import com.dmonlab.nodefs.data.model.StorageRoot
 import com.dmonlab.nodefs.data.remote.RemoteType
@@ -81,6 +83,9 @@ fun HomeContent(
     onOpenBookmark: (Bookmark) -> Unit,
     onOpenRemote: (RemoteConnectionEntity) -> Unit,
     onDismissHero: () -> Unit,
+    onNewTab: () -> Unit,
+    onOpenRecent: (RecentLocation) -> Unit,
+    onClearRecent: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val showRefreshButton = state.refreshControls != RefreshControls.PULL_ONLY
@@ -100,6 +105,12 @@ fun HomeContent(
                     }
                 },
                 actions = {
+                    IconButton(onClick = onNewTab) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_add),
+                            contentDescription = "New tab",
+                        )
+                    }
                     IconButton(onClick = onOpenSettings) {
                         Icon(
                             painter = painterResource(R.drawable.ic_settings),
@@ -180,6 +191,23 @@ fun HomeContent(
                 }
                 item(key = "quick-grid") {
                     QuickAccessGrid(state = state, onOpenCategory = onOpenCategory)
+                }
+                if (state.recentLocations.isNotEmpty()) {
+                    item(key = "recent-header") {
+                        SectionHeader(
+                            title = "Recent",
+                            actionLabel = "Clear",
+                            onAction = onClearRecent,
+                            modifier = Modifier.padding(top = 10.dp),
+                        )
+                    }
+                    item(key = "recent-row") {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            items(state.recentLocations, key = { it.key }) { location ->
+                                RecentLocationCard(location = location, onClick = { onOpenRecent(location) })
+                            }
+                        }
+                    }
                 }
                 if (state.bookmarks.isNotEmpty()) {
                     item(key = "pins-header") {
@@ -366,7 +394,12 @@ private fun StorageCard(root: StorageRoot, onClick: () -> Unit, modifier: Modifi
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = if (root.totalBytes > 0L) "${FileFormats.formatSize(root.freeBytes)} free of ${FileFormats.formatSize(root.totalBytes)}" else "Storage volume",
+                text = if (root.totalBytes > 0L) {
+                    val usedPercent = (root.usedFraction * 100f).roundToInt().coerceIn(0, 100)
+                    "$usedPercent% used · ${FileFormats.formatSize(root.freeBytes)} free of ${FileFormats.formatSize(root.totalBytes)}"
+                } else {
+                    "Storage volume"
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -430,6 +463,50 @@ private fun RemoteStorageCard(connection: RemoteConnectionEntity, onClick: () ->
                 color = scheme.primary,
                 maxLines = 1,
             )
+        }
+    }
+}
+
+@Composable
+private fun RecentLocationCard(location: RecentLocation, onClick: () -> Unit) {
+    val category = if (location.kind == "category") QuickCategory.fromName(location.value) else null
+    val icon = when {
+        category != null -> categoryIconRes(category)
+        else -> R.drawable.ic_folder
+    }
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.width(188.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            NodeFsIconTile(
+                icon = icon,
+                tint = MaterialTheme.colorScheme.primary,
+                size = 40.dp,
+                iconSize = 22.dp,
+                shape = RoundedCornerShape(13.dp),
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = location.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = if (category != null) "Collection" else location.value,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

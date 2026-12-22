@@ -38,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,6 +62,7 @@ import com.dmonlab.nodefs.ui.components.BackIconButton
 import com.dmonlab.nodefs.ui.components.EmptyState
 import com.dmonlab.nodefs.ui.components.NodeFsActionTray
 import com.dmonlab.nodefs.ui.components.NodeFsIconTile
+import com.dmonlab.nodefs.ui.components.NodeFsSearchBar
 import com.dmonlab.nodefs.ui.components.NodeFsTray
 import com.dmonlab.nodefs.ui.components.TrayActionItem
 import com.dmonlab.nodefs.ui.components.fileIconRes
@@ -102,6 +104,7 @@ fun RemoteBrowserScreen(
     }
     var editingPath by remember { mutableStateOf(false) }
     var pathInput by remember { mutableStateOf("") }
+    var showSearch by rememberSaveable { mutableStateOf(false) }
     val canEditPath = state.type != RemoteType.CLOUD
     val openPathEditor: () -> Unit = {
         pathInput = state.currentPath
@@ -145,6 +148,9 @@ fun RemoteBrowserScreen(
                 },
                 navigationIcon = { BackIconButton(onClick = goBack) },
                 actions = {
+                    IconButton(onClick = { showSearch = true }) {
+                        Icon(painter = painterResource(R.drawable.ic_search), contentDescription = "Search")
+                    }
                     IconButton(onClick = viewModel::navigateUp, enabled = state.canGoUp) {
                         Icon(painter = painterResource(R.drawable.ic_arrow_upward), contentDescription = stringResource(R.string.action_up_one_level))
                     }
@@ -196,6 +202,27 @@ fun RemoteBrowserScreen(
                         .clip(RoundedCornerShape(2.dp)),
                 )
             }
+            if (showSearch || state.searchActive) {
+                NodeFsSearchBar(
+                    query = state.searchQuery,
+                    onQueryChange = viewModel::setSearchQuery,
+                    onSearch = viewModel::submitSearch,
+                    onClose = {
+                        showSearch = false
+                        viewModel.clearSearch()
+                    },
+                    recursive = state.searchRecursive,
+                    onRecursiveChange = viewModel::setSearchRecursive,
+                    searching = state.searching,
+                    history = state.searchHistory,
+                    onHistoryClick = { term ->
+                        viewModel.setSearchQuery(term)
+                        viewModel.submitSearch()
+                    },
+                    onClearHistory = viewModel::clearSearchHistory,
+                    placeholder = "Search ${state.connectionName.ifBlank { "remote" }}",
+                )
+            }
             PullToRefreshBox(
                 isRefreshing = state.refreshing,
                 onRefresh = viewModel::refresh,
@@ -227,6 +254,21 @@ fun RemoteBrowserScreen(
                             )
                         }
 
+                        state.searchActive && state.displayEntries.isEmpty() && !state.searching -> Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState()),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            EmptyState(
+                                icon = R.drawable.ic_search,
+                                title = "No matches on ${state.connectionName.ifBlank { "this connection" }}",
+                                message = "Try another name, include subfolders, or show hidden files in Settings.",
+                                actionLabel = "Clear search",
+                                onAction = viewModel::clearSearch,
+                            )
+                        }
+
                         state.entries.isEmpty() -> Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -244,7 +286,7 @@ fun RemoteBrowserScreen(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 28.dp),
                         ) {
-                            items(state.entries, key = { it.key }) { entry ->
+                            items(state.displayEntries, key = { it.key }) { entry ->
                                 RemoteRow(
                                     entry = entry,
                                     pinned = entry.key in state.pinnedKeys,

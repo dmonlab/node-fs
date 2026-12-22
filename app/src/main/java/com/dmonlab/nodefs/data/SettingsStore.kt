@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.dmonlab.nodefs.data.model.AppSettings
+import com.dmonlab.nodefs.data.model.RecentLocation
 import com.dmonlab.nodefs.data.model.MaterialYouStyle
 import com.dmonlab.nodefs.data.model.RefreshControls
 import com.dmonlab.nodefs.data.model.SortDirection
@@ -36,6 +37,9 @@ class SettingsStore(context: Context) {
         val sortDirection = stringPreferencesKey("sort_direction")
         val timestampFormat = stringPreferencesKey("timestamp_format")
         val refreshControls = stringPreferencesKey("refresh_controls")
+        val showHiddenFiles = booleanPreferencesKey("show_hidden_files")
+        val recentLocations = stringPreferencesKey("recent_locations")
+        val searchHistory = stringPreferencesKey("search_history")
         val heroDismissed = booleanPreferencesKey("hero_dismissed")
     }
 
@@ -55,6 +59,9 @@ class SettingsStore(context: Context) {
                 ),
                 timestampFormat = prefs[Keys.timestampFormat]?.let { value -> TimestampFormat.entries.firstOrNull { it.name == value } } ?: TimestampFormat.DATE_ONLY,
                 refreshControls = prefs[Keys.refreshControls]?.let { value -> RefreshControls.entries.firstOrNull { it.name == value } } ?: RefreshControls.PULL_ONLY,
+                showHiddenFiles = prefs[Keys.showHiddenFiles] ?: false,
+                recentLocations = prefs[Keys.recentLocations].orEmpty().lines().mapNotNull { decodeRecent(it) },
+                searchHistory = prefs[Keys.searchHistory].orEmpty().lines().filter { it.isNotBlank() },
                 heroDismissed = prefs[Keys.heroDismissed] ?: false,
             )
         }
@@ -90,7 +97,52 @@ class SettingsStore(context: Context) {
         dataStore.edit { it[Keys.refreshControls] = controls.name }
     }
 
+    suspend fun setShowHiddenFiles(show: Boolean) {
+        dataStore.edit { it[Keys.showHiddenFiles] = show }
+    }
+
     suspend fun setHeroDismissed(dismissed: Boolean = true) {
         dataStore.edit { it[Keys.heroDismissed] = dismissed }
+    }
+
+    suspend fun recordRecent(location: RecentLocation) {
+        dataStore.edit { prefs ->
+            val existing = prefs[Keys.recentLocations].orEmpty().lines().mapNotNull { decodeRecent(it) }
+            val updated = (listOf(location) + existing.filterNot { it.key == location.key }).take(MAX_RECENT)
+            prefs[Keys.recentLocations] = updated.joinToString("\n") { encodeRecent(it) }
+        }
+    }
+
+    suspend fun clearRecent() {
+        dataStore.edit { it[Keys.recentLocations] = "" }
+    }
+
+    suspend fun addSearchHistory(query: String) {
+        val cleaned = query.trim()
+        if (cleaned.isEmpty()) return
+        dataStore.edit { prefs ->
+            val existing = prefs[Keys.searchHistory].orEmpty().lines().filter { it.isNotBlank() }
+            val updated = (listOf(cleaned) + existing.filterNot { it.equals(cleaned, ignoreCase = true) }).take(MAX_SEARCH_HISTORY)
+            prefs[Keys.searchHistory] = updated.joinToString("\n")
+        }
+    }
+
+    suspend fun clearSearchHistory() {
+        dataStore.edit { it[Keys.searchHistory] = "" }
+    }
+
+    private fun encodeRecent(location: RecentLocation): String =
+        listOf(location.kind, location.value, location.title).joinToString(SEP) { it.replace(SEP, " ") }
+
+    private fun decodeRecent(line: String): RecentLocation? {
+        val parts = line.split(SEP)
+        if (parts.size < 3) return null
+        return RecentLocation(kind = parts[0], value = parts[1], title = parts[2])
+    }
+
+    private companion object {
+        const val SEP = "\u001F"
+        const val MAX_RECENT = 12
+        const val MAX_SEARCH_HISTORY = 8
     }
 }

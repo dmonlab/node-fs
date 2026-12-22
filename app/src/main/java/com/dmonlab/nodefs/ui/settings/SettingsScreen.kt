@@ -211,6 +211,22 @@ fun SettingsScreen(
                             )
                         }
                     }
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Show hidden files", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = "Display dot-files and dot-folders in local folders and remote listings.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Switch(
+                            checked = settings.showHiddenFiles,
+                            onCheckedChange = { enabled -> scope.launch { container.settingsStore.setShowHiddenFiles(enabled) } },
+                        )
+                    }
                     Spacer(Modifier.height(8.dp))
                     Text("Direction", style = MaterialTheme.typography.titleSmall)
                     Spacer(Modifier.height(6.dp))

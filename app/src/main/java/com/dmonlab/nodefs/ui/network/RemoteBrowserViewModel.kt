@@ -23,6 +23,7 @@ import com.dmonlab.nodefs.data.sortEntries
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -49,9 +50,22 @@ data class RemoteUiState(
     val refreshing: Boolean = false,
     val timestampFormat: TimestampFormat = TimestampFormat.DATE_ONLY,
     val refreshControls: RefreshControls = RefreshControls.PULL_ONLY,
+    val showHiddenFiles: Boolean = false,
+    val searchHistory: List<String> = emptyList(),
+    val searchQuery: String = "",
+    val searchRecursive: Boolean = true,
+    val searchResults: List<FileEntry> = emptyList(),
+    val searching: Boolean = false,
 ) {
     val currentPath: String get() = crumbs.lastOrNull()?.path.orEmpty()
     val canGoUp: Boolean get() = crumbs.size > 1
+    val searchActive: Boolean get() = searchQuery.isNotBlank()
+    val displayEntries: List<FileEntry>
+        get() = when {
+            searchActive -> searchResults.filter { showHiddenFiles || !it.name.startsWith(".") }
+            showHiddenFiles -> entries
+            else -> entries.filterNot { it.name.startsWith(".") }
+        }
     val locationLabel: String
         get() = if (type == RemoteType.CLOUD) crumbs.joinToString(" / ") { it.label } else currentPath
 }
@@ -74,6 +88,7 @@ class RemoteBrowserViewModel(
     private var autoOpenPending: Boolean = initialOpenFile.isNotBlank()
     private var connection: com.dmonlab.nodefs.data.db.RemoteConnectionEntity? = null
     private var loadJob: Job? = null
+    private var searchJob: Job? = null
 
     private val _state = MutableStateFlow(RemoteUiState())
     val state: StateFlow<RemoteUiState> = _state.asStateFlow()
@@ -84,7 +99,14 @@ class RemoteBrowserViewModel(
     init {
         viewModelScope.launch {
             container.settingsStore.settings.collect { prefs ->
-                _state.update { it.copy(timestampFormat = prefs.timestampFormat, refreshControls = prefs.refreshControls) }
+                _state.update {
+                    it.copy(
+                        timestampFormat = prefs.timestampFormat,
+                        refreshControls = prefs.refreshControls,
+                        showHiddenFiles = prefs.showHiddenFiles,
+                        searchHistory = prefs.searchHistory,
+                    )
+                }
             }
         }
         viewModelScope.launch {
@@ -125,6 +147,7 @@ class RemoteBrowserViewModel(
 
     fun openFolder(entry: FileEntry) {
         if (!entry.isDirectory) return
+        clearSearchState()
         _state.update { current ->
             current.copy(
                 crumbs = current.crumbs + RemoteCrumb(entry.name, entry.path),
@@ -139,6 +162,7 @@ class RemoteBrowserViewModel(
     fun navigateUp() {
         val current = _state.value
         if (current.crumbs.size <= 1) return
+        clearSearchState()
         _state.update {
             it.copy(
                 crumbs = it.crumbs.dropLast(1),
@@ -154,6 +178,7 @@ class RemoteBrowserViewModel(
     fun goToRoot() {
         val current = _state.value
         if (current.crumbs.size <= 1) return
+        clearSearchState()
         _state.update {
             it.copy(
                 crumbs = it.crumbs.take(1),
@@ -181,6 +206,7 @@ class RemoteBrowserViewModel(
         val target = normalizeRemotePath(
             if (input.startsWith("/")) input else joinRemotePath(_state.value.currentPath, input),
         )
+        clearSearchState()
         val baseLabel = start
         val crumbs = buildList {
             add(RemoteCrumb(baseLabel, start))
@@ -215,6 +241,7 @@ class RemoteBrowserViewModel(
                 if (_state.value.currentPath != path) return@onSuccess
                 val entries = sortEntries(items.map { it.toEntry(loaded.id) }, SortOrder())
                 _state.update { it.copy(entries = entries, loading = false, refreshing = false, error = null) }
+                if (_state.value.searchActive) scheduleSearch(immediate = true)
                 if (autoOpenPending && initialOpenFile.isNotBlank()) {
                     autoOpenPending = false
                     entries.firstOrNull { it.path == initialOpenFile && !it.isDirectory }?.let { preview(it) }
@@ -234,6 +261,101 @@ class RemoteBrowserViewModel(
                 autoOpenPending = false
             }
         }
+    }
+
+    fun setSearchQuery(query: String) {
+        _state.update { it.copy(searchQuery = query) }
+        if (query.isBlank()) {
+            searchJob?.cancel()
+            _state.update { it.copy(searchResults = emptyList(), searching = false) }
+        } else {
+            scheduleSearch(immediate = false)
+        }
+    }
+
+    fun setSearchRecursive(recursive: Boolean) {
+        _state.update { it.copy(searchRecursive = recursive) }
+        if (_state.value.searchActive) scheduleSearch(immediate = true)
+    }
+
+    fun submitSearch() {
+        val query = _state.value.searchQuery.trim()
+        if (query.isNotEmpty()) viewModelScope.launch { runCatching { container.settingsStore.addSearchHistory(query) } }
+        scheduleSearch(immediate = true)
+    }
+
+    fun clearSearch() {
+        submitSearch()
+        setSearchQuery("")
+    }
+
+    fun clearSearchHistory() {
+        viewModelScope.launch { runCatching { container.settingsStore.clearSearchHistory() } }
+    }
+
+    private fun clearSearchState() {
+        searchJob?.cancel()
+        _state.update { it.copy(searchQuery = "", searchResults = emptyList(), searching = false) }
+    }
+
+    private fun scheduleSearch(immediate: Boolean) {
+        searchJob?.cancel()
+        val current = _state.value
+        val query = current.searchQuery.trim()
+        val loaded = connection
+        if (loaded == null || query.isEmpty()) {
+            _state.update { it.copy(searchResults = emptyList(), searching = false) }
+            return
+        }
+        val start = current.currentPath
+        val recursive = current.searchRecursive
+        val includeHidden = current.showHiddenFiles
+        searchJob = viewModelScope.launch {
+            if (!immediate) delay(250)
+            _state.update { it.copy(searching = true) }
+            val results = runCatching {
+                withContext(Dispatchers.IO) { searchRemote(loaded, start, query, recursive, includeHidden) }
+            }.getOrElse { error ->
+                if (error is CancellationException) throw error
+                container.messages.show("Search failed: ${friendlyRemoteError(error)}")
+                emptyList()
+            }
+            if (_state.value.searchQuery.trim() == query && _state.value.currentPath == start) {
+                _state.update { it.copy(searchResults = results, searching = false) }
+            }
+        }
+    }
+
+    private fun searchRemote(
+        loaded: com.dmonlab.nodefs.data.db.RemoteConnectionEntity,
+        startPath: String,
+        query: String,
+        recursive: Boolean,
+        includeHidden: Boolean,
+    ): List<FileEntry> {
+        val results = mutableListOf<FileEntry>()
+        val queue = ArrayDeque<Pair<String, Int>>()
+        queue.add(startPath to 0)
+        var visitedFolders = 0
+        openBackend(loaded).use { backend ->
+            while (queue.isNotEmpty() && results.size < MAX_SEARCH_RESULTS && visitedFolders < MAX_SEARCH_FOLDERS) {
+                val (directory, depth) = queue.removeFirst()
+                visitedFolders++
+                val items = runCatching { backend.list(directory) }.getOrElse { error ->
+                    if (directory == startPath) throw error
+                    emptyList()
+                }
+                for (item in items) {
+                    if (!includeHidden && item.name.startsWith(".")) continue
+                    val entry = item.toEntry(loaded.id)
+                    if (item.name.contains(query, ignoreCase = true)) results.add(entry)
+                    if (recursive && item.isDirectory && depth < MAX_SEARCH_DEPTH) {
+                        queue.add(item.path to depth + 1)
+                    }
+                }
+            }
+        }
+        return results.sortedWith(compareBy<FileEntry> { !it.isDirectory }.thenBy { it.name.lowercase() })
     }
 
     fun preview(entry: FileEntry) {
@@ -328,5 +450,11 @@ class RemoteBrowserViewModel(
     private fun sha1Short(value: String): String {
         val digest = MessageDigest.getInstance("SHA-1").digest(value.toByteArray(Charsets.UTF_8))
         return digest.take(6).joinToString("") { String.format(Locale.US, "%02x", it.toInt() and 0xFF) }
+    }
+
+    private companion object {
+        const val MAX_SEARCH_RESULTS = 200
+        const val MAX_SEARCH_FOLDERS = 120
+        const val MAX_SEARCH_DEPTH = 8
     }
 }

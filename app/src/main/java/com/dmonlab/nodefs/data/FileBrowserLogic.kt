@@ -5,6 +5,7 @@ import com.dmonlab.nodefs.data.model.FileFilter
 import com.dmonlab.nodefs.data.model.SortDirection
 import com.dmonlab.nodefs.data.model.SortField
 import com.dmonlab.nodefs.data.model.SortOrder
+import java.io.File
 import java.util.Locale
 
 /** Case-insensitive natural ordering so "file2" sorts before "file10". */
@@ -67,3 +68,54 @@ fun filterAndSortEntries(
     order: SortOrder,
     pinnedKeys: Set<String>,
 ): List<FileEntry> = sortEntries(filterEntries(entries, filter, pinnedKeys), order)
+
+/**
+ * Name-based search in [root]. Non-recursive searches only direct children; recursive searches
+ * descend up to 20 levels, skipping hidden entries (and Node FS's own `.nodefs` folder) unless
+ * [includeHidden] is true. Results are capped at [limit] and returned in natural name order.
+ */
+fun searchEntries(
+    root: File,
+    query: String,
+    recursive: Boolean,
+    includeHidden: Boolean,
+    limit: Int = 200,
+): List<FileEntry> {
+    val needle = query.trim()
+    if (needle.isEmpty() || !root.isDirectory) return emptyList()
+    val results = mutableListOf<FileEntry>()
+    val queue = ArrayDeque<Pair<File, Int>>()
+    queue.add(root to 0)
+    var visited = 0
+    while (queue.isNotEmpty() && results.size < limit && visited < MAX_SEARCH_ENTRIES) {
+        val (directory, depth) = queue.removeFirst()
+        val children = runCatching { directory.listFiles() }.getOrNull() ?: continue
+        for (child in children) {
+            visited++
+            val name = child.name
+            if (name == LocalFileRepository.INTERNAL_DIR) continue
+            if (!includeHidden && name.startsWith(".")) continue
+            val isDirectory = child.isDirectory
+            if (name.contains(needle, ignoreCase = true)) {
+                results.add(
+                    FileEntry(
+                        path = child.absolutePath,
+                        name = name,
+                        isDirectory = isDirectory,
+                        size = if (isDirectory) 0L else child.length(),
+                        lastModified = child.lastModified(),
+                        kind = FileClassifier.kindFor(name, isDirectory),
+                    ),
+                )
+                if (results.size >= limit) break
+            }
+            if (recursive && isDirectory && depth < MAX_SEARCH_DEPTH) {
+                queue.add(child to depth + 1)
+            }
+        }
+    }
+    return results.sortedWith(compareBy<FileEntry> { it.name.lowercase(Locale.ROOT) }.thenBy { it.name })
+}
+
+private const val MAX_SEARCH_ENTRIES = 20_000
+private const val MAX_SEARCH_DEPTH = 20

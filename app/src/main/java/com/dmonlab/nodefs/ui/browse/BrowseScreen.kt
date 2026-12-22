@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -54,6 +55,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -62,6 +64,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,6 +73,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
@@ -89,15 +93,18 @@ import com.dmonlab.nodefs.R
 import com.dmonlab.nodefs.data.ArchiveFormat
 import com.dmonlab.nodefs.data.FileClassifier
 import com.dmonlab.nodefs.data.FileFormats
+import com.dmonlab.nodefs.data.LocalFileRepository
 import com.dmonlab.nodefs.data.StorageAccess
 import com.dmonlab.nodefs.data.db.RemoteConnectionEntity
 import com.dmonlab.nodefs.data.model.Bookmark
 import com.dmonlab.nodefs.data.model.BrowsePlace
+import com.dmonlab.nodefs.data.model.BrowseTab
 import com.dmonlab.nodefs.data.model.FileEntry
 import com.dmonlab.nodefs.data.model.FileFilter
 import com.dmonlab.nodefs.data.model.FileKind
 import com.dmonlab.nodefs.data.model.OperationType
 import com.dmonlab.nodefs.data.model.QuickCategory
+import com.dmonlab.nodefs.data.model.RecentLocation
 import com.dmonlab.nodefs.data.model.RefreshControls
 import com.dmonlab.nodefs.data.model.SortDirection
 import com.dmonlab.nodefs.data.model.SortField
@@ -108,6 +115,7 @@ import com.dmonlab.nodefs.ui.components.BackIconButton
 import com.dmonlab.nodefs.ui.components.EmptyState
 import com.dmonlab.nodefs.ui.components.NodeFsActionTray
 import com.dmonlab.nodefs.ui.components.NodeFsIconTile
+import com.dmonlab.nodefs.ui.components.NodeFsSearchBar
 import com.dmonlab.nodefs.ui.components.NodeFsTray
 import com.dmonlab.nodefs.ui.components.PropertiesSheet
 import com.dmonlab.nodefs.ui.components.TrayActionItem
@@ -229,7 +237,7 @@ fun BrowseScreen(
         ?: state.roots.firstOrNull()?.path
         ?: "/"
 
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer {
@@ -240,49 +248,64 @@ fun BrowseScreen(
                 alpha = 1f - 0.25f * backProgress
             },
     ) {
-        when (val place = state.currentPlace) {
-            BrowsePlace.Home -> HomeContent(
+        if (state.tabs.size > 1) {
+            BrowseTabs(
                 state = state,
-                onOpenRoot = { root -> viewModel.openDirectory(root.path) },
-                onOpenCategory = viewModel::openCategory,
-                onOpenSettings = onOpenSettings,
-                isRefreshing = state.refreshing,
-                onRefresh = viewModel::refresh,
-                onRequestAccess = requestAccess,
-                onOpenPinned = onOpenPinned,
-                onOpenBookmark = onOpenBookmark,
-                onOpenRemote = onOpenRemote,
-                onDismissHero = viewModel::dismissHero,
+                onSelect = viewModel::selectTab,
+                onNewTab = viewModel::newTab,
+                onCloseTab = viewModel::closeTab,
             )
+        }
+        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+            when (val place = state.currentPlace) {
+                BrowsePlace.Home -> HomeContent(
+                    state = state,
+                    onOpenRoot = { root -> viewModel.openDirectory(root.path) },
+                    onOpenCategory = viewModel::openCategory,
+                    onOpenSettings = onOpenSettings,
+                    isRefreshing = state.refreshing,
+                    onRefresh = viewModel::refresh,
+                    onRequestAccess = requestAccess,
+                    onOpenPinned = onOpenPinned,
+                    onOpenBookmark = onOpenBookmark,
+                    onOpenRemote = onOpenRemote,
+                    onDismissHero = viewModel::dismissHero,
+                    onNewTab = viewModel::newTab,
+                    onOpenRecent = viewModel::openRecent,
+                    onClearRecent = viewModel::clearRecentLocations,
+                )
 
-            is BrowsePlace.Category -> {
-                if (place.category == QuickCategory.TRASH) {
-                    TrashContent(
-                        state = state,
-                        isRefreshing = state.refreshing,
-                        onRefresh = viewModel::refresh,
-                        onBack = viewModel::navigateUp,
-                        onRestore = viewModel::restoreTrash,
-                        onDeleteForever = { pendingTrashDelete = it },
-                        onEmptyTrash = { confirmEmptyTrash = true },
-                        onPreview = { onOpenViewer(it.trashPath, true) },
-                    )
-                } else {
-                    BrowserContent(
-                        state = state,
-                        viewModel = viewModel,
-                        handlers = handlers,
-                        onShowNewSheet = { showNewSheet = true },
-                    )
+                is BrowsePlace.Category -> {
+                    if (place.category == QuickCategory.TRASH) {
+                        TrashContent(
+                            state = state,
+                            isRefreshing = state.refreshing,
+                            onRefresh = viewModel::refresh,
+                            onBack = viewModel::navigateUp,
+                            onRestore = viewModel::restoreTrash,
+                            onDeleteForever = { pendingTrashDelete = it },
+                            onEmptyTrash = { confirmEmptyTrash = true },
+                            onPreview = { onOpenViewer(it.trashPath, true) },
+                        )
+                    } else {
+                        BrowserContent(
+                            state = state,
+                            viewModel = viewModel,
+                            handlers = handlers,
+                            onShowNewSheet = { showNewSheet = true },
+                            localRepository = container.localRepository,
+                        )
+                    }
                 }
-            }
 
-            is BrowsePlace.Directory -> BrowserContent(
-                state = state,
-                viewModel = viewModel,
-                handlers = handlers,
-                onShowNewSheet = { showNewSheet = true },
-            )
+                is BrowsePlace.Directory -> BrowserContent(
+                    state = state,
+                    viewModel = viewModel,
+                    handlers = handlers,
+                    onShowNewSheet = { showNewSheet = true },
+                    localRepository = container.localRepository,
+                )
+            }
         }
     }
 
@@ -487,6 +510,68 @@ private fun NewOptionCard(
     }
 }
 
+@Composable
+private fun BrowseTabs(
+    state: BrowseUiState,
+    onSelect: (Long) -> Unit,
+    onNewTab: () -> Unit,
+    onCloseTab: (Long) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        state.tabs.forEach { tab ->
+            val active = tab.id == state.activeTabId
+            FilterChip(
+                selected = active,
+                onClick = { onSelect(tab.id) },
+                label = {
+                    Text(
+                        text = tabTitle(tab, state),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                leadingIcon = if (active) {
+                    { Icon(painter = painterResource(R.drawable.ic_folder), contentDescription = null, modifier = Modifier.size(16.dp)) }
+                } else {
+                    null
+                },
+                trailingIcon = if (state.tabs.size > 1) {
+                    {
+                        IconButton(onClick = { onCloseTab(tab.id) }, modifier = Modifier.size(22.dp)) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_close),
+                                contentDescription = "Close tab",
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                    }
+                } else {
+                    null
+                },
+            )
+        }
+        IconButton(onClick = onNewTab, modifier = Modifier.size(36.dp)) {
+            Icon(painter = painterResource(R.drawable.ic_add), contentDescription = "New tab")
+        }
+    }
+}
+
+private fun tabTitle(tab: BrowseTab, state: BrowseUiState): String {
+    return when (val place = tab.stack.lastOrNull() ?: BrowsePlace.Home) {
+        BrowsePlace.Home -> "Home"
+        is BrowsePlace.Directory -> state.roots.firstOrNull { it.path == place.path }?.label
+            ?: File(place.path).name.ifEmpty { place.path }
+        is BrowsePlace.Category -> place.category.title
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun BrowserContent(
@@ -494,8 +579,12 @@ private fun BrowserContent(
     viewModel: BrowseViewModel,
     handlers: FileActionHandlers,
     onShowNewSheet: () -> Unit,
+    localRepository: LocalFileRepository,
 ) {
     val canCreate = state.currentPlace is BrowsePlace.Directory
+    var showSearch by rememberSaveable { mutableStateOf(false) }
+    val configuration = LocalConfiguration.current
+    val dualPane = configuration.screenWidthDp >= 720 && state.currentPlace is BrowsePlace.Directory && !state.isSelectionMode
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         topBar = {
@@ -504,6 +593,7 @@ private fun BrowserContent(
                     count = state.selectedPaths.size,
                     onClose = viewModel::clearSelection,
                     onSelectAll = viewModel::selectAllVisible,
+                    onInvert = viewModel::invertSelection,
                 )
             } else {
                 BrowserTopBar(
@@ -511,6 +601,7 @@ private fun BrowserContent(
                     viewModel = viewModel,
                     onNewFolder = { onShowNewSheet() },
                     onNewFile = { onShowNewSheet() },
+                    onSearch = { showSearch = true },
                 )
             }
         },
@@ -529,8 +620,30 @@ private fun BrowserContent(
                 .fillMaxSize()
                 .padding(top = padding.calculateTopPadding()),
         ) {
-            FilterChipRow(state = state, onFilter = viewModel::setFilter)
-            if (state.loading) {
+            if (showSearch || state.searchActive) {
+                NodeFsSearchBar(
+                    query = state.searchQuery,
+                    onQueryChange = viewModel::setSearchQuery,
+                    onSearch = viewModel::submitSearch,
+                    onClose = {
+                        showSearch = false
+                        viewModel.clearSearch()
+                    },
+                    recursive = state.searchRecursive,
+                    onRecursiveChange = viewModel::setSearchRecursive,
+                    searching = state.searching,
+                    history = state.searchHistory,
+                    onHistoryClick = { term ->
+                        viewModel.setSearchQuery(term)
+                        viewModel.submitSearch()
+                    },
+                    onClearHistory = viewModel::clearSearchHistory,
+                    placeholder = "Search ${state.currentTitle}",
+                )
+            } else {
+                FilterChipRow(state = state, onFilter = viewModel::setFilter)
+            }
+            if (state.loading || state.searching) {
                 LinearProgressIndicator(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -539,87 +652,140 @@ private fun BrowserContent(
                         .clip(CircleShape),
                 )
             }
-            PullToRefreshBox(
-                isRefreshing = state.refreshing,
-                onRefresh = viewModel::refresh,
-                enabled = state.refreshControls != RefreshControls.BUTTON_ONLY,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-            ) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
+            if (dualPane) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
                 ) {
-                    when {
-                        state.loading && state.entries.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator()
-                        }
-
-                        state.error != null && state.entries.isEmpty() -> Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .verticalScroll(rememberScrollState()),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            EmptyState(
-                                icon = R.drawable.ic_lock,
-                                title = "Can't open this",
-                                message = state.error.orEmpty(),
-                                actionLabel = "Try again",
-                                onAction = viewModel::refresh,
-                            )
-                        }
-
-                        state.entries.isEmpty() -> Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .verticalScroll(rememberScrollState()),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            EmptyState(
-                                icon = emptyIconFor(state.currentPlace),
-                                title = emptyTitleFor(state.currentPlace),
-                                message = emptyMessageFor(state.currentPlace),
-                                modifier = Modifier.align(Alignment.Center),
-                            )
-                        }
-
-                        state.visibleEntries.isEmpty() -> Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .verticalScroll(rememberScrollState()),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            EmptyState(
-                                icon = R.drawable.ic_sort,
-                                title = "No ${state.selectedFilter.label.lowercase()} here",
-                                message = "Nothing in ${state.currentTitle} matches this filter.",
-                                actionLabel = "Show all",
-                                onAction = { viewModel.setFilter(FileFilter.ALL) },
-                            )
-                        }
-
-                        state.viewMode == ViewMode.GRID -> FileGridView(
-                            state = state,
-                            viewModel = viewModel,
-                            handlers = handlers,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-
-                        else -> FileListView(
-                            state = state,
-                            viewModel = viewModel,
-                            handlers = handlers,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
+                    BrowserListPane(
+                        state = state,
+                        viewModel = viewModel,
+                        handlers = handlers,
+                        modifier = Modifier.weight(1f),
+                    )
+                    VerticalDivider(modifier = Modifier.fillMaxHeight())
+                    DualPaneBrowser(
+                        initialPath = state.currentDirectoryPath.orEmpty(),
+                        localRepository = localRepository,
+                        showHiddenFiles = state.showHiddenFiles,
+                        onOpenFile = { entry -> handlers.onOpen(entry) },
+                        modifier = Modifier.weight(1f),
+                    )
                 }
+            } else {
+                BrowserListPane(
+                    state = state,
+                    viewModel = viewModel,
+                    handlers = handlers,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                )
             }
             if (state.isSelectionMode) {
                 SelectionActionBar(
                     state = state,
                     selected = state.selectedEntries,
                     handlers = handlers,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BrowserListPane(
+    state: BrowseUiState,
+    viewModel: BrowseViewModel,
+    handlers: FileActionHandlers,
+    modifier: Modifier = Modifier,
+) {
+    PullToRefreshBox(
+        isRefreshing = state.refreshing,
+        onRefresh = viewModel::refresh,
+        enabled = state.refreshControls != RefreshControls.BUTTON_ONLY,
+        modifier = modifier,
+    ) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            when {
+                state.loading && state.entries.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+
+                state.error != null && state.entries.isEmpty() -> Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState()),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    EmptyState(
+                        icon = R.drawable.ic_lock,
+                        title = "Can't open this",
+                        message = state.error.orEmpty(),
+                        actionLabel = stringResource(R.string.action_try_again),
+                        onAction = viewModel::refresh,
+                    )
+                }
+
+                state.searchActive && state.visibleEntries.isEmpty() && !state.searching -> Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState()),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    EmptyState(
+                        icon = R.drawable.ic_search,
+                        title = "No matches in ${state.currentTitle}",
+                        message = "Try another name, include subfolders, or show hidden files.",
+                        actionLabel = "Clear search",
+                        onAction = viewModel::clearSearch,
+                    )
+                }
+
+                state.entries.isEmpty() -> Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState()),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    EmptyState(
+                        icon = emptyIconFor(state.currentPlace),
+                        title = emptyTitleFor(state.currentPlace),
+                        message = emptyMessageFor(state.currentPlace),
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+                }
+
+                state.visibleEntries.isEmpty() -> Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState()),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    EmptyState(
+                        icon = R.drawable.ic_sort,
+                        title = "No ${state.selectedFilter.label.lowercase()} here",
+                        message = "Nothing in ${state.currentTitle} matches this filter.",
+                        actionLabel = "Show all",
+                        onAction = { viewModel.setFilter(FileFilter.ALL) },
+                    )
+                }
+
+                state.viewMode == ViewMode.GRID -> FileGridView(
+                    state = state,
+                    viewModel = viewModel,
+                    handlers = handlers,
+                    modifier = Modifier.fillMaxSize(),
+                )
+
+                else -> FileListView(
+                    state = state,
+                    viewModel = viewModel,
+                    handlers = handlers,
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
         }
@@ -662,6 +828,7 @@ private fun BrowserTopBar(
     viewModel: BrowseViewModel,
     onNewFolder: () -> Unit,
     onNewFile: () -> Unit,
+    onSearch: () -> Unit,
 ) {
     var sortExpanded by remember { mutableStateOf(false) }
     var moreExpanded by remember { mutableStateOf(false) }
@@ -704,13 +871,8 @@ private fun BrowserTopBar(
             IconButton(onClick = viewModel::navigateUp, enabled = state.canGoUp) {
                 Icon(painter = painterResource(R.drawable.ic_arrow_upward), contentDescription = stringResource(R.string.action_up_one_level))
             }
-            IconButton(onClick = {
-                viewModel.setViewMode(if (state.viewMode == ViewMode.LIST) ViewMode.GRID else ViewMode.LIST)
-            }) {
-                Icon(
-                    painter = painterResource(if (state.viewMode == ViewMode.LIST) R.drawable.ic_grid else R.drawable.ic_list),
-                    contentDescription = if (state.viewMode == ViewMode.LIST) "Switch to grid view" else "Switch to list view",
-                )
+            IconButton(onClick = onSearch, enabled = state.currentDirectoryPath != null) {
+                Icon(painter = painterResource(R.drawable.ic_search), contentDescription = "Search")
             }
             IconButton(onClick = { sortExpanded = true }) {
                 Icon(painter = painterResource(R.drawable.ic_sort), contentDescription = "Sort")
@@ -761,6 +923,30 @@ private fun BrowserTopBar(
                 onClick = {
                     moreExpanded = false
                     viewModel.selectAllVisible()
+                },
+            )
+            TrayActionItem(
+                label = if (state.viewMode == ViewMode.LIST) "Switch to grid view" else "Switch to list view",
+                icon = if (state.viewMode == ViewMode.LIST) R.drawable.ic_grid else R.drawable.ic_list,
+                onClick = {
+                    moreExpanded = false
+                    viewModel.setViewMode(if (state.viewMode == ViewMode.LIST) ViewMode.GRID else ViewMode.LIST)
+                },
+            )
+            TrayActionItem(
+                label = if (state.showHiddenFiles) "Hide hidden files" else "Show hidden files",
+                icon = R.drawable.ic_folder,
+                onClick = {
+                    moreExpanded = false
+                    viewModel.setShowHiddenFiles(!state.showHiddenFiles)
+                },
+            )
+            TrayActionItem(
+                label = "New tab",
+                icon = R.drawable.ic_add,
+                onClick = {
+                    moreExpanded = false
+                    viewModel.newTab()
                 },
             )
             if (state.currentPlace is BrowsePlace.Directory) {
@@ -868,7 +1054,7 @@ private fun SortMenu(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SelectionTopBar(count: Int, onClose: () -> Unit, onSelectAll: () -> Unit) {
+private fun SelectionTopBar(count: Int, onClose: () -> Unit, onSelectAll: () -> Unit, onInvert: () -> Unit) {
     TopAppBar(
         title = { Text("$count selected") },
         navigationIcon = {
@@ -877,6 +1063,7 @@ private fun SelectionTopBar(count: Int, onClose: () -> Unit, onSelectAll: () -> 
             }
         },
         actions = {
+            TextButton(onClick = onInvert) { Text("Invert") }
             TextButton(onClick = onSelectAll) { Text(stringResource(R.string.action_select_all)) }
         },
     )
