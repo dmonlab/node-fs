@@ -3,6 +3,14 @@
 All notable changes to Node FS are documented here. The `## <version>` section matching
 `versionName` in `app/build.gradle.kts` is published as the GitHub release notes.
 
+## 1.1.1
+
+- Hardened incoming files and URI handling: refuse exported `file://` intents and own-provider URIs, narrower `FileProvider` paths, validated FTPS certificates and hostnames, and blocked WebDAV cross-origin downgrades.
+- Escaped Local HTTP server output, bounded worker pools, made PUT atomic, moved queue/trash I/O off the main thread, and staged overwrite/extraction operations with safe rollback.
+- Preserved ID3 frames, bounded parser memory, cleaned up temporary uploads and added JVM unit tests for incoming-file, backend, queue and archive safety behavior.
+- Refined the Material 3 Expressive UI across screens: edge-to-edge insets, flexible app bars with native subtitles, FAB menu, connected toggle groups, loading and pull-to-refresh indicators, 48dp touch targets, light-scheme splash and fade-through transitions.
+- Adopted m3e-template safe insets and tray-dismissal mechanics, with a configurable shared APK handoff root via `-PsharedApkRoot` / `SHARED_APK_ROOT`.
+
 ## 1.1.0
 
 - Added an EPUB preview reader with container/OPF spine ordering, title/author metadata, previous/next chapter controls and a chapter picker.
