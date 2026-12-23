@@ -227,4 +227,59 @@ class ArchiveManagerTest {
             // expected
         }
     }
+
+    @Test
+    fun safeRelativePathRejectsDrivePrefixesTraversalAndNul() {
+        assertEquals(null, manager.safeRelativePath("C:/Windows/evil.txt"))
+        assertEquals(null, manager.safeRelativePath("C:\\Windows\\evil.txt"))
+        assertEquals(null, manager.safeRelativePath("c:relative.txt"))
+        assertEquals(null, manager.safeRelativePath("sub/D:bad.txt"))
+        assertEquals(null, manager.safeRelativePath("../escape.txt"))
+        assertEquals(null, manager.safeRelativePath("a/b/../c.txt"))
+        assertEquals(null, manager.safeRelativePath("bad\u0000name.txt"))
+        assertEquals("folder/normal.txt", manager.safeRelativePath("/folder/normal.txt"))
+    }
+
+    @Test
+    fun extractAllEnforcesEntryCountAndByteLimitsWithoutClobberingExisting() {
+        val archive = File(temp.root, "limited.zip")
+        ZipArchiveOutputStream(archive).use { out ->
+            out.putArchiveEntry(ZipArchiveEntry("first.txt"))
+            out.write("1234567890".toByteArray())
+            out.closeArchiveEntry()
+            out.putArchiveEntry(ZipArchiveEntry("second.txt"))
+            out.write("1234567890".toByteArray())
+            out.closeArchiveEntry()
+        }
+
+        val byteLimited = ArchiveManager(maxExtractEntries = 10, maxExtractBytes = 12L)
+        val byteDest = temp.newFolder("byte-limit-dest")
+        val existingSecond = File(byteDest, "second.txt").apply { writeText("keep") }
+        try {
+            byteLimited.extractAll(archive, byteDest, overwrite = true)
+            fail("Expected byte limit to reject archive")
+        } catch (_: IOException) {
+            // expected
+        }
+        assertEquals("keep", existingSecond.readText())
+
+        val countLimited = ArchiveManager(maxExtractEntries = 1, maxExtractBytes = 1024L)
+        val countDest = temp.newFolder("count-limit-dest")
+        try {
+            countLimited.extractAll(archive, countDest, overwrite = true)
+            fail("Expected entry count limit to reject archive")
+        } catch (_: IOException) {
+            // expected
+        }
+
+        val entryTarget = File(temp.root, "entry-keep.txt").apply { writeText("original") }
+        val tinyByteLimited = ArchiveManager(maxExtractEntries = 10, maxExtractBytes = 5L)
+        try {
+            tinyByteLimited.extractEntry(archive, "first.txt", entryTarget)
+            fail("Expected extractEntry byte limit to fail")
+        } catch (_: IOException) {
+            // expected
+        }
+        assertEquals("original", entryTarget.readText())
+    }
 }

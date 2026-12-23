@@ -44,20 +44,20 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- "Open with" target for downloads, attachments and external files. -->
+            <!-- "Open with" target for downloads, attachments and external files. Only content://
+                 URIs are accepted: file:// paths can't be shared between apps on Android 7+ and
+                 honoring them would let any app make Node FS copy files it can't read itself. -->
             <intent-filter android:label="@string/open_with_label">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="content" />
-                <data android:scheme="file" />
                 <data android:mimeType="*/*" />
             </intent-filter>
             <intent-filter android:label="@string/open_with_label">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="content" />
-                <data android:scheme="file" />
             </intent-filter>
 
             <!-- Share target for one or many files, and for shared text notes. -->

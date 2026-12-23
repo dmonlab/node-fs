@@ -3,7 +3,10 @@ package com.dmonlab.nodefs.data
 import com.dmonlab.nodefs.data.model.ApkSignatureInfo
 import org.bouncycastle.cms.CMSSignedData
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
+import java.io.RandomAccessFile
 import java.security.MessageDigest
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
@@ -19,6 +22,8 @@ object ApkSignatureInspector {
     private val V3_BLOCK_ID: Int = 0xf05368c0L.toInt()
     private const val V3_1_BLOCK_ID = 0x1b93ad61
     private val SIGNING_MAGIC = "APK Sig Block 42".toByteArray(Charsets.US_ASCII)
+    private const val MAX_V1_CERT_BYTES = 1024 * 1024
+    private const val MAX_SIGNING_BLOCK_BYTES = 16L * 1024L * 1024L
 
     fun inspect(file: File): List<ApkSignatureInfo> {
         if (!file.isFile) return emptyList()
@@ -38,13 +43,27 @@ object ApkSignatureInspector {
                 val upper = entry.name.uppercase(Locale.US)
                 if (!upper.startsWith("META-INF/")) continue
                 if (!(upper.endsWith(".RSA") || upper.endsWith(".DSA") || upper.endsWith(".EC"))) continue
-                if (entry.size > 1024 * 1024) continue
-                val bytes = zip.getInputStream(entry).use { it.readBytes() }
+                if (entry.size > MAX_V1_CERT_BYTES) continue
+                val bytes = zip.getInputStream(entry).use { readBounded(it, MAX_V1_CERT_BYTES) } ?: continue
                 val certificates = runCatching { certificatesFromPkcs7(bytes) }.getOrDefault(emptyList())
                 certificates.forEach { cert -> result.add(describe("v1 (JAR)", cert)) }
             }
         }
         return result
+    }
+
+    private fun readBounded(input: InputStream, maxBytes: Int): ByteArray? {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(8 * 1024)
+        var total = 0
+        while (true) {
+            val read = input.read(buffer)
+            if (read == -1) break
+            total += read
+            if (total > maxBytes) return null
+            out.write(buffer, 0, read)
+        }
+        return out.toByteArray()
     }
 
     private fun certificatesFromPkcs7(bytes: ByteArray): List<X509Certificate> {
@@ -56,38 +75,51 @@ object ApkSignatureInspector {
     }
 
     private fun inspectSigningBlock(file: File): List<ApkSignatureInfo> {
-        val bytes = file.readBytes()
-        if (bytes.size < 32) return emptyList()
-        var eocd = -1
-        val minEocd = maxOf(0, bytes.size - 22 - 0xFFFF)
-        for (i in bytes.size - 22 downTo minEocd) {
-            if (u32(bytes, i) == 0x06054b50L) {
-                eocd = i
-                break
+        val blockBytes = RandomAccessFile(file, "r").use { raf ->
+            val fileLength = raf.length()
+            if (fileLength < 32L) return emptyList()
+            val tailSize = minOf(fileLength, (22 + 0xFFFF).toLong()).toInt()
+            val tail = ByteArray(tailSize)
+            raf.seek(fileLength - tailSize)
+            raf.readFully(tail)
+            var eocd = -1
+            for (i in tailSize - 22 downTo 0) {
+                if (u32(tail, i) == 0x06054b50L) {
+                    eocd = i
+                    break
+                }
             }
+            if (eocd < 0) return emptyList()
+            val cdOffset = u32(tail, eocd + 16)
+            if (cdOffset < 24L || cdOffset > fileLength) return emptyList()
+            val footer = ByteArray(24)
+            raf.seek(cdOffset - 24L)
+            raf.readFully(footer)
+            for (i in 0 until SIGNING_MAGIC.size) {
+                if (footer[8 + i] != SIGNING_MAGIC[i]) return emptyList()
+            }
+            val footerSize = u64(footer, 0)
+            if (footerSize < 24L || footerSize > MAX_SIGNING_BLOCK_BYTES || footerSize + 8L > cdOffset) {
+                return emptyList()
+            }
+            val blockStart = cdOffset - 8L - footerSize
+            val totalBlockLen = (footerSize + 8L).toInt()
+            val bytes = ByteArray(totalBlockLen)
+            raf.seek(blockStart)
+            raf.readFully(bytes)
+            if (u64(bytes, 0) != footerSize) return emptyList()
+            bytes
         }
-        if (eocd < 0) return emptyList()
-        val cdOffsetLong = u32(bytes, eocd + 16)
-        if (cdOffsetLong < 24 || cdOffsetLong > bytes.size) return emptyList()
-        val cdOffset = cdOffsetLong.toInt()
-        for (i in 0 until SIGNING_MAGIC.size) {
-            if (cdOffset - SIGNING_MAGIC.size + i !in bytes.indices) return emptyList()
-            if (bytes[cdOffset - SIGNING_MAGIC.size + i] != SIGNING_MAGIC[i]) return emptyList()
-        }
-        val footerSize = u64(bytes, cdOffset - 24)
-        if (footerSize < 24 || footerSize > cdOffset.toLong() || footerSize > Int.MAX_VALUE - 8) return emptyList()
-        val blockStart = cdOffset - 8 - footerSize.toInt()
-        if (blockStart < 0) return emptyList()
         val pairs = mutableListOf<Pair<Int, ByteArray>>()
-        var pos = blockStart + 8
-        val pairsEnd = cdOffset - 24
+        var pos = 8
+        val pairsEnd = blockBytes.size - 24
         while (pos + 12 <= pairsEnd) {
-            val pairSize = u64(bytes, pos)
+            val pairSize = u64(blockBytes, pos)
             if (pairSize < 4L || pairSize > (pairsEnd - pos - 8).toLong()) break
-            val id = u32(bytes, pos + 8).toInt()
+            val id = u32(blockBytes, pos + 8).toInt()
             val valueStart = pos + 12
             val valueLength = (pairSize - 4).toInt()
-            pairs.add(id to bytes.copyOfRange(valueStart, valueStart + valueLength))
+            pairs.add(id to blockBytes.copyOfRange(valueStart, valueStart + valueLength))
             pos += 8 + pairSize.toInt()
         }
         val result = mutableListOf<ApkSignatureInfo>()

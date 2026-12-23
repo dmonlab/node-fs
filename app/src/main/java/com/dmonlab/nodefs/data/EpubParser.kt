@@ -1,5 +1,6 @@
 package com.dmonlab.nodefs.data
 
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.util.Locale
@@ -12,7 +13,7 @@ data class EpubBook(val title: String, val author: String, val chapters: List<Ep
 object EpubParser {
     fun parse(file: File): EpubBook {
         ZipFile(file).use { zip ->
-            val names = zip.entries().asSequence().map { it.name }.toList()
+            val names = zip.entries().asSequence().take(MAX_ZIP_ENTRIES).map { it.name }.toList()
             val container = names.firstOrNull { it.equals("META-INF/container.xml", ignoreCase = true) }
             val opfPath = container?.let { path -> readText(zip, path)?.let { parseRootfile(it) } }
             val opf = opfPath?.let { readText(zip, it) }
@@ -31,9 +32,12 @@ object EpubParser {
                         .sorted()
                         .forEach { add(it) }
                 }
-            }.distinct()
-            val chapters = chapterPaths.mapNotNull { path ->
-                val html = readText(zip, path) ?: return@mapNotNull null
+            }.distinct().take(MAX_CHAPTERS)
+            val chapters = mutableListOf<EpubChapter>()
+            var totalChars = 0
+            for (path in chapterPaths) {
+                if (totalChars >= MAX_TOTAL_TEXT_CHARS) break
+                val html = readText(zip, path) ?: continue
                 val chapterTitle = Regex("""(?is)<h[1-3][^>]*>(.*?)</h[1-3]>""").find(html)?.groupValues?.get(1)?.let(::stripHtml)?.takeIf { it.isNotBlank() }
                 val rawText = extractText(html)
                 // The heading is already shown as the chapter title; don't repeat it as body text.
@@ -48,7 +52,12 @@ object EpubParser {
                     rawText
                 }
                 val text = deduped.trim().ifBlank { rawText }
-                if (text.isBlank()) null else EpubChapter(chapterTitle ?: path.substringAfterLast('/'), text)
+                if (text.isNotBlank()) {
+                    val remaining = MAX_TOTAL_TEXT_CHARS - totalChars
+                    val boundedText = if (text.length > remaining) text.substring(0, remaining) else text
+                    chapters.add(EpubChapter(chapterTitle ?: path.substringAfterLast('/'), boundedText))
+                    totalChars += boundedText.length
+                }
             }
             if (chapters.isEmpty()) throw IOException("This EPUB doesn't contain readable chapters.")
             return EpubBook(title, author, chapters)
@@ -58,8 +67,16 @@ object EpubParser {
     private fun readText(zip: ZipFile, path: String): String? {
         val entry = zip.getEntry(path) ?: zip.getEntry(path.trimStart('/')) ?: return null
         return zip.getInputStream(entry).use { input ->
-            val bytes = input.readBytes()
-            if (bytes.size > MAX_CHAPTER_BYTES) bytes.take(MAX_CHAPTER_BYTES).toByteArray() else bytes
+            val out = ByteArrayOutputStream()
+            val buffer = ByteArray(8 * 1024)
+            var remaining = MAX_CHAPTER_BYTES
+            while (remaining > 0) {
+                val read = input.read(buffer, 0, minOf(buffer.size, remaining))
+                if (read == -1) break
+                out.write(buffer, 0, read)
+                remaining -= read
+            }
+            out.toByteArray()
         }.toString(Charsets.UTF_8)
     }
 
@@ -126,4 +143,7 @@ object EpubParser {
             .replace(Regex("""&#x([0-9a-fA-F]+);""")) { match -> match.groupValues[1].toIntOrNull(16)?.toChar()?.toString() ?: match.value }
 
     private const val MAX_CHAPTER_BYTES = 512 * 1024
+    private const val MAX_CHAPTERS = 500
+    private const val MAX_ZIP_ENTRIES = 10_000
+    private const val MAX_TOTAL_TEXT_CHARS = 8 * 1024 * 1024
 }

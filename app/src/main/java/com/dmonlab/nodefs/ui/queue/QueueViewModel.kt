@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.dmonlab.nodefs.AppContainer
 import com.dmonlab.nodefs.data.model.ConflictPolicy
 import com.dmonlab.nodefs.data.model.PendingOperation
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -35,37 +37,52 @@ class QueueViewModel(private val container: AppContainer) : ViewModel() {
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), QueueUiState())
 
     fun runAll() {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             runCatching { repository.runAll() }
-                .onFailure { container.messages.show(it.message ?: "Could not run the queue.") }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    container.messages.show(it.message ?: "Could not run the queue.")
+                }
         }
     }
 
     fun runSingle(id: Long) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             runCatching { repository.runSingle(id) }
-                .onFailure { container.messages.show(it.message ?: "Could not run this action.") }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    container.messages.show(it.message ?: "Could not run this action.")
+                }
         }
     }
 
     fun resolveConflict(id: Long, policy: ConflictPolicy) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             runCatching { repository.resolveConflict(id, policy) }
-                .onFailure { container.messages.show(it.message ?: "Could not resolve the conflict.") }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    container.messages.show(it.message ?: "Could not resolve the conflict.")
+                }
         }
     }
 
     fun retry(id: Long) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             runCatching { repository.retry(id) }
-                .onFailure { container.messages.show(it.message ?: "Could not retry this action.") }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    container.messages.show(it.message ?: "Could not retry this action.")
+                }
         }
     }
 
     fun remove(id: Long) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             runCatching { repository.remove(id) }
-                .onFailure { container.messages.show(it.message ?: "Could not remove this action.") }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    container.messages.show(it.message ?: "Could not remove this action.")
+                }
         }
     }
 
@@ -74,9 +91,12 @@ class QueueViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun clearFinished() {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             runCatching { repository.clearFinished() }
-                .onFailure { container.messages.show(it.message ?: "Could not clear finished actions.") }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    container.messages.show(it.message ?: "Could not clear finished actions.")
+                }
         }
     }
 }

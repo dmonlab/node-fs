@@ -69,6 +69,18 @@ class ApkSignatureInspectorTest {
     }
 
     @Test
+    fun skipsOversizedV1SignatureEntriesSafely() {
+        val apk = temp.newFile("oversized-v1.apk")
+        ZipOutputStream(apk.outputStream()).use { zip ->
+            zip.putNextEntry(ZipEntry("META-INF/HUGE.RSA"))
+            val chunk = ByteArray(64 * 1024)
+            repeat(20) { zip.write(chunk) } // 1.28 MiB > 1 MiB limit
+            zip.closeEntry()
+        }
+        assertTrue(ApkSignatureInspector.inspect(apk).isEmpty())
+    }
+
+    @Test
     fun unsignedFileReturnsNoSignatures() {
         val file = temp.newFile("unsigned.zip")
         ZipOutputStream(file.outputStream()).use { zip ->

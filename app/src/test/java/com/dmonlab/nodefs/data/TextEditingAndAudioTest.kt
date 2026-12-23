@@ -117,6 +117,52 @@ class AudioMetadataTest {
     }
 
     @Test
+    fun mp3WritePreservesCoverArtAndUnknownId3Frames() {
+        val file = temp.newFile("artwork.mp3")
+        val audio = byteArrayOf(0xFF.toByte(), 0xFB.toByte(), 0x90.toByte(), 0x64.toByte(), 42, 43, 44)
+        val apicPayload = byteArrayOf(0) + "image/png\u0000".toByteArray(Charsets.ISO_8859_1) +
+            byteArrayOf(3, 0, 0x89.toByte(), 0x50, 0x4E, 0x47, 1, 2, 3, 4)
+        val commPayload = byteArrayOf(0) + "eng\u0000keep this comment".toByteArray(Charsets.ISO_8859_1)
+        val tit2Payload = byteArrayOf(0) + "Original Title".toByteArray(Charsets.ISO_8859_1)
+
+        fun v23Frame(id: String, payload: ByteArray): ByteArray {
+            val frame = ByteArray(10 + payload.size)
+            id.toByteArray(Charsets.US_ASCII).copyInto(frame, 0)
+            frame[4] = ((payload.size shr 24) and 0xFF).toByte()
+            frame[5] = ((payload.size shr 16) and 0xFF).toByte()
+            frame[6] = ((payload.size shr 8) and 0xFF).toByte()
+            frame[7] = (payload.size and 0xFF).toByte()
+            payload.copyInto(frame, 10)
+            return frame
+        }
+
+        val body = v23Frame("TIT2", tit2Payload) + v23Frame("APIC", apicPayload) + v23Frame("COMM", commPayload)
+        val header = ByteArray(10).apply {
+            "ID3".toByteArray(Charsets.US_ASCII).copyInto(this, 0)
+            this[3] = 3
+            this[6] = ((body.size shr 21) and 0x7F).toByte()
+            this[7] = ((body.size shr 14) and 0x7F).toByte()
+            this[8] = ((body.size shr 7) and 0x7F).toByte()
+            this[9] = (body.size and 0x7F).toByte()
+        }
+        file.writeBytes(header + body + audio)
+
+        assertEquals("Original Title", AudioMetadataStore.read(file).title)
+
+        AudioMetadataStore.write(file, AudioMetadata(title = "Updated Title", artist = "New Artist", codec = "MP3"))
+        val reread = AudioMetadataStore.read(file)
+        assertEquals("Updated Title", reread.title)
+        assertEquals("New Artist", reread.artist)
+
+        val written = file.readBytes()
+        val rawText = String(written, Charsets.ISO_8859_1)
+        assertTrue("APIC cover art frame should be preserved", rawText.contains("APIC"))
+        assertTrue("APIC payload should be preserved", rawText.contains("image/png"))
+        assertTrue("COMM frame should be preserved", rawText.contains("keep this comment"))
+        assertTrue("Audio payload should be preserved", written.takeLast(audio.size).toByteArray().contentEquals(audio))
+    }
+
+    @Test
     fun flacVorbisCommentsRoundTripAndPreserveOtherBlocks() {
         val file = temp.newFile("track.flac")
         val streamInfo = ByteArray(34) { 0x11 }

@@ -101,19 +101,23 @@ class ArchivePasswordRequiredException : IOException("This archive is password-p
  * listing, creation, extraction and single-entry preview. Paths are validated against traversal
  * ("zip slip") before anything is written.
  */
-class ArchiveManager {
+class ArchiveManager(
+    private val maxExtractEntries: Int = DEFAULT_MAX_EXTRACT_ENTRIES,
+    private val maxExtractBytes: Long = DEFAULT_MAX_EXTRACT_BYTES,
+) {
     private interface Visitor {
-        fun onDirectory(name: String) {}
-        fun onFile(info: ArchiveEntryInfo, input: InputStream)
+        fun onDirectory(name: String): Boolean = true
+        fun onFile(info: ArchiveEntryInfo, input: InputStream): Boolean
     }
 
     fun listing(archive: File, password: String? = null): ArchiveListing {
         if (!archive.isFile) throw IOException("Archive not found: ${archive.name}")
         val format = formatOf(archive)
         val entries = mutableListOf<ArchiveEntryInfo>()
-        walkArchive(archive, format, password, object : Visitor {
-            override fun onFile(info: ArchiveEntryInfo, input: InputStream) {
+        walkArchive(archive, format, password, readPayloads = false, visitor = object : Visitor {
+            override fun onFile(info: ArchiveEntryInfo, input: InputStream): Boolean {
                 entries.add(info)
+                return true
             }
         })
         val sorted = entries.sortedWith(compareBy<ArchiveEntryInfo> { it.path.lowercase(Locale.ROOT) }.thenBy { it.path })
@@ -128,17 +132,19 @@ class ArchiveManager {
         if (!destinationDir.exists()) return emptyList()
         val format = formatOf(archive)
         val conflicts = mutableListOf<String>()
-        walkArchive(archive, format, password, object : Visitor {
-            override fun onDirectory(name: String) {
+        walkArchive(archive, format, password, readPayloads = false, visitor = object : Visitor {
+            override fun onDirectory(name: String): Boolean {
                 safeRelativePath(name)?.let { rel ->
                     val target = File(destinationDir, rel)
                     if (target.exists() && !target.isDirectory) conflicts.add(rel)
                 }
+                return true
             }
 
-            override fun onFile(info: ArchiveEntryInfo, input: InputStream) {
-                val rel = safeRelativePath(info.path) ?: return
+            override fun onFile(info: ArchiveEntryInfo, input: InputStream): Boolean {
+                val rel = safeRelativePath(info.path) ?: return true
                 if (File(destinationDir, rel).exists()) conflicts.add(rel)
+                return true
             }
         })
         return conflicts.distinct().take(8)
@@ -151,27 +157,42 @@ class ArchiveManager {
             throw IOException("Could not create destination folder: ${destinationDir.absolutePath}")
         }
         val destRoot = destinationDir.canonicalFile
-        walkArchive(archive, format, password, object : Visitor {
-            override fun onDirectory(name: String) {
-                val rel = safeRelativePath(name) ?: return
+        var entryCount = 0
+        var totalBytes = 0L
+        walkArchive(archive, format, password, readPayloads = true, visitor = object : Visitor {
+            override fun onDirectory(name: String): Boolean {
+                if (++entryCount > maxExtractEntries) {
+                    throw IOException("Archive exceeds maximum entry count ($maxExtractEntries).")
+                }
+                val rel = safeRelativePath(name) ?: return true
                 val dir = resolveInside(destRoot, rel)
                 if (!dir.exists() && !dir.mkdirs()) throw IOException("Could not create folder: $rel")
+                return true
             }
 
-            override fun onFile(info: ArchiveEntryInfo, input: InputStream) {
+            override fun onFile(info: ArchiveEntryInfo, input: InputStream): Boolean {
+                if (++entryCount > maxExtractEntries) {
+                    throw IOException("Archive exceeds maximum entry count ($maxExtractEntries).")
+                }
                 val rel = safeRelativePath(info.path)
                     ?: throw IOException("Archive contains an unsafe path: ${info.path}")
                 val target = resolveInside(destRoot, rel)
-                if (target.exists() && target.isDirectory) {
-                    if (!overwrite) return
-                    deleteRecursively(target)
+                if (target.exists() && !overwrite) return true
+                val parent = target.parentFile ?: throw IOException("Invalid destination path: $rel")
+                if (!parent.exists() && !parent.mkdirs()) throw IOException("Could not create folder: ${parent.name}")
+                val temp = File(parent, ".${target.name}.${System.nanoTime()}.part")
+                try {
+                    FileOutputStream(temp).use { output ->
+                        val written = copyBounded(input, output, maxExtractBytes - totalBytes)
+                        totalBytes += written
+                    }
+                    if (info.lastModified > 0L) temp.setLastModified(info.lastModified)
+                    replaceExtractedTarget(temp, target)
+                } catch (error: Throwable) {
+                    temp.delete()
+                    throw error
                 }
-                target.parentFile?.let { parent ->
-                    if (!parent.exists() && !parent.mkdirs()) throw IOException("Could not create folder: ${parent.name}")
-                }
-                if (target.exists() && !overwrite) return
-                FileOutputStream(target).use { output -> input.copyTo(output, DEFAULT_BUFFER_SIZE) }
-                if (info.lastModified > 0L) target.setLastModified(info.lastModified)
+                return true
             }
         })
     }
@@ -180,14 +201,26 @@ class ArchiveManager {
         val format = formatOf(archive)
         val wanted = normalizeEntryName(entryPath)
         var found = false
-        target.parentFile?.mkdirs()
-        walkArchive(archive, format, password, object : Visitor {
-            override fun onFile(info: ArchiveEntryInfo, input: InputStream) {
+        val parent = target.parentFile ?: throw IOException("Invalid extraction target.")
+        if (!parent.exists() && !parent.mkdirs()) throw IOException("Could not create folder: ${parent.name}")
+        walkArchive(archive, format, password, readPayloads = true, visitor = object : Visitor {
+            override fun onFile(info: ArchiveEntryInfo, input: InputStream): Boolean {
                 if (!found && info.path == wanted) {
-                    target.outputStream().use { output -> input.copyTo(output, DEFAULT_BUFFER_SIZE) }
-                    if (info.lastModified > 0L) target.setLastModified(info.lastModified)
+                    val temp = File(parent, ".${target.name}.${System.nanoTime()}.part")
+                    try {
+                        FileOutputStream(temp).use { output ->
+                            copyBounded(input, output, maxExtractBytes)
+                        }
+                        if (info.lastModified > 0L) temp.setLastModified(info.lastModified)
+                        replaceExtractedTarget(temp, target)
+                    } catch (error: Throwable) {
+                        temp.delete()
+                        throw error
+                    }
                     found = true
+                    return false
                 }
+                return true
             }
         })
         if (!found) throw IOException("Entry not found in archive: $entryPath")
@@ -333,7 +366,13 @@ class ArchiveManager {
         }
     }
 
-    private fun walkArchive(archive: File, format: ArchiveFormat, password: String?, visitor: Visitor) {
+    private fun walkArchive(
+        archive: File,
+        format: ArchiveFormat,
+        password: String?,
+        readPayloads: Boolean,
+        visitor: Visitor,
+    ) {
         when (format) {
             ArchiveFormat.ZIP -> {
                 ZipArchiveInputStream(BufferedInputStream(FileInputStream(archive))).use { input ->
@@ -341,7 +380,7 @@ class ArchiveManager {
                         val entry = input.nextEntry ?: break
                         val name = normalizeEntryName(entry.name)
                         if (name.isEmpty()) continue
-                        if (entry.isDirectory) {
+                        val keepGoing = if (entry.isDirectory) {
                             visitor.onDirectory(name)
                         } else if (!entry.isUnixSymlink) {
                             visitor.onFile(
@@ -353,7 +392,10 @@ class ArchiveManager {
                                 ),
                                 input,
                             )
+                        } else {
+                            true
                         }
+                        if (!keepGoing) break
                     }
                 }
             }
@@ -372,9 +414,9 @@ class ArchiveManager {
                         val entry = input.nextEntry ?: break
                         val name = normalizeEntryName(entry.name)
                         if (name.isEmpty()) continue
-                        when {
+                        val keepGoing = when {
                             entry.isDirectory -> visitor.onDirectory(name)
-                            entry.isSymbolicLink || entry.isLink || entry.isCharacterDevice || entry.isBlockDevice || entry.isFIFO -> Unit
+                            entry.isSymbolicLink || entry.isLink || entry.isCharacterDevice || entry.isBlockDevice || entry.isFIFO -> true
                             else -> visitor.onFile(
                                 ArchiveEntryInfo(
                                     path = name,
@@ -385,6 +427,7 @@ class ArchiveManager {
                                 input,
                             )
                         }
+                        if (!keepGoing) break
                     }
                 }
             }
@@ -394,32 +437,39 @@ class ArchiveManager {
                 try {
                     val sevenZ = if (pwd != null) SevenZFile(archive, pwd.toCharArray()) else SevenZFile(archive)
                     sevenZ.use { archiveFile ->
-                        val sink = ByteArray(DEFAULT_BUFFER_SIZE)
-                        while (true) {
-                            val entry: SevenZArchiveEntry = archiveFile.nextEntry ?: break
-                            val name = normalizeEntryName(entry.name)
-                            if (name.isEmpty()) continue
-                            if (entry.isDirectory) {
-                                visitor.onDirectory(name)
-                            } else if (!entry.isAntiItem) {
-                                val stream = object : InputStream() {
-                                    override fun read(): Int = archiveFile.read()
-                                    override fun read(b: ByteArray): Int = archiveFile.read(b)
-                                    override fun read(b: ByteArray, off: Int, len: Int): Int = archiveFile.read(b, off, len)
+                        if (!readPayloads) {
+                            walkSevenZMetadataOnly(archiveFile, visitor)
+                        } else {
+                            val sink = ByteArray(DEFAULT_BUFFER_SIZE)
+                            while (true) {
+                                val entry: SevenZArchiveEntry = archiveFile.nextEntry ?: break
+                                val name = normalizeEntryName(entry.name)
+                                if (name.isEmpty()) continue
+                                val keepGoing = if (entry.isDirectory) {
+                                    visitor.onDirectory(name)
+                                } else if (!entry.isAntiItem) {
+                                    val stream = object : InputStream() {
+                                        override fun read(): Int = archiveFile.read()
+                                        override fun read(b: ByteArray): Int = archiveFile.read(b)
+                                        override fun read(b: ByteArray, off: Int, len: Int): Int = archiveFile.read(b, off, len)
+                                    }
+                                    visitor.onFile(
+                                        ArchiveEntryInfo(
+                                            path = name,
+                                            size = entry.size.coerceAtLeast(0L),
+                                            compressedSize = null,
+                                            lastModified = if (entry.hasLastModifiedDate) entry.lastModifiedDate?.time ?: 0L else 0L,
+                                        ),
+                                        stream,
+                                    )
+                                } else {
+                                    true
                                 }
-                                visitor.onFile(
-                                    ArchiveEntryInfo(
-                                        path = name,
-                                        size = entry.size.coerceAtLeast(0L),
-                                        compressedSize = null,
-                                        lastModified = if (entry.hasLastModifiedDate) entry.lastModifiedDate?.time ?: 0L else 0L,
-                                    ),
-                                    stream,
-                                )
-                            }
-                            // SevenZFile streams entries sequentially: consume any bytes the visitor left.
-                            while (archiveFile.read(sink) != -1) {
-                                // drain
+                                if (!keepGoing) break
+                                // SevenZFile streams entries sequentially: consume any bytes the visitor left.
+                                while (archiveFile.read(sink) != -1) {
+                                    // drain
+                                }
                             }
                         }
                     }
@@ -432,6 +482,52 @@ class ArchiveManager {
                     throw error
                 }
             }
+        }
+    }
+
+    /**
+     * Reads 7z entry metadata from the central header without decompressing every payload.
+     * When entries have unencrypted headers but encrypted streams (as produced by SevenZOutputFile),
+     * verifies the password against the smallest non-empty encrypted entry instead of decompressing
+     * the whole archive.
+     */
+    private fun walkSevenZMetadataOnly(archiveFile: SevenZFile, visitor: Visitor) {
+        val entries = archiveFile.entries.toList()
+        // SevenZArchiveEntry.getContentMethods() is not populated when reading in
+        // commons-compress 1.28, so probe the smallest non-empty stream by reading a
+        // single byte: a missing password throws PasswordRequiredException, a wrong
+        // password fails authentication, and unencrypted archives succeed cheaply.
+        val probeEntry = entries
+            .asSequence()
+            .filter { entry ->
+                !entry.isDirectory && !entry.isAntiItem && entry.hasStream() && entry.size > 0L
+            }
+            .minByOrNull { it.size }
+        if (probeEntry != null) {
+            archiveFile.getInputStream(probeEntry).use { stream ->
+                stream.read()
+            }
+        }
+        val emptyStream = ByteArrayInputStream(ByteArray(0))
+        for (entry in entries) {
+            val name = normalizeEntryName(entry.name)
+            if (name.isEmpty()) continue
+            val keepGoing = if (entry.isDirectory) {
+                visitor.onDirectory(name)
+            } else if (!entry.isAntiItem) {
+                visitor.onFile(
+                    ArchiveEntryInfo(
+                        path = name,
+                        size = entry.size.coerceAtLeast(0L),
+                        compressedSize = null,
+                        lastModified = if (entry.hasLastModifiedDate) entry.lastModifiedDate?.time ?: 0L else 0L,
+                    ),
+                    emptyStream,
+                )
+            } else {
+                true
+            }
+            if (!keepGoing) break
         }
     }
 
@@ -563,13 +659,49 @@ class ArchiveManager {
         raw.replace('\\', '/').trimStart('/').trimEnd('/')
 
     /** Returns a safe relative path, or null when the entry is empty or attempts path traversal. */
-    private fun safeRelativePath(raw: String): String? {
+    internal fun safeRelativePath(raw: String): String? {
+        if (raw.contains('\u0000')) return null
         val normalized = normalizeEntryName(raw)
         if (normalized.isEmpty()) return null
+        if (DRIVE_PREFIX.containsMatchIn(normalized)) return null
         val parts = normalized.split('/')
-        if (parts.any { it.isEmpty() || it == "." || it == ".." || it.contains(':') && it.length == 1 }) return null
-        if (normalized.startsWith("/") || DRIVE_PREFIX.matches(normalized)) return null
+        if (parts.any { it.isEmpty() || it == "." || it == ".." || DRIVE_PREFIX.containsMatchIn(it) }) return null
         return parts.joinToString("/")
+    }
+
+    private fun copyBounded(input: InputStream, output: OutputStream, maxBytes: Long): Long {
+        if (maxBytes < 0L) throw IOException("Archive exceeds maximum extraction size.")
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        var written = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read == -1) break
+            written += read
+            if (written > maxBytes) throw IOException("Archive exceeds maximum extraction size.")
+            output.write(buffer, 0, read)
+        }
+        return written
+    }
+
+    private fun replaceExtractedTarget(temp: File, target: File) {
+        if (target.exists() && target.isDirectory && !Files.isSymbolicLink(target.toPath())) {
+            val parent = target.parentFile ?: throw IOException("Invalid destination path.")
+            val backup = File(parent, ".${target.name}.${System.nanoTime()}.bak")
+            Files.move(target.toPath(), backup.toPath())
+            try {
+                Files.move(temp.toPath(), target.toPath())
+            } catch (error: Throwable) {
+                runCatching { Files.move(backup.toPath(), target.toPath()) }
+                throw error
+            }
+            deleteRecursively(backup)
+            return
+        }
+        try {
+            Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
     }
 
     private fun resolveInside(root: File, relative: String): File {
@@ -603,5 +735,7 @@ class ArchiveManager {
 
     companion object {
         private val DRIVE_PREFIX = Regex("^[A-Za-z]:")
+        const val DEFAULT_MAX_EXTRACT_ENTRIES = 50_000
+        const val DEFAULT_MAX_EXTRACT_BYTES = 4L * 1024L * 1024L * 1024L
     }
 }

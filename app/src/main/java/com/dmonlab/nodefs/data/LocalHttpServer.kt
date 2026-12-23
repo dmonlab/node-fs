@@ -2,6 +2,7 @@ package com.dmonlab.nodefs.data
 
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
+import java.io.EOFException
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -11,14 +12,21 @@ import java.io.OutputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.net.URLDecoder
 import java.net.URLEncoder
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.text.SimpleDateFormat
 import java.util.Base64
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-import java.util.concurrent.Executors
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -35,9 +43,15 @@ class LocalHttpServer(
 ) : AutoCloseable {
     private val running = AtomicBoolean(false)
     private val socket = ServerSocket(port, 16, InetAddress.getByName("0.0.0.0"))
-    private val workers = Executors.newCachedThreadPool { runnable ->
-        Thread(runnable, "nodefs-local-http").apply { isDaemon = true }
-    }
+    private val workers = ThreadPoolExecutor(
+        CORE_WORKERS,
+        MAX_WORKERS,
+        60L,
+        TimeUnit.SECONDS,
+        ArrayBlockingQueue(MAX_QUEUED_CONNECTIONS),
+        { runnable -> Thread(runnable, "nodefs-local-http").apply { isDaemon = true } },
+        ThreadPoolExecutor.AbortPolicy(),
+    ).apply { allowCoreThreadTimeOut(true) }
     private var acceptThread: Thread? = null
 
     val port: Int get() = socket.localPort
@@ -51,7 +65,22 @@ class LocalHttpServer(
                 } catch (_: IOException) {
                     break
                 }
-                workers.execute { serve(client) }
+                try {
+                    workers.execute { serve(client) }
+                } catch (_: RejectedExecutionException) {
+                    runCatching {
+                        client.use { rejected ->
+                            rejected.soTimeout = REJECT_TIMEOUT_MS
+                            writeResponse(
+                                rejected.getOutputStream(),
+                                503,
+                                "Service Unavailable",
+                                "text/plain",
+                                "Server busy".toByteArray(),
+                            )
+                        }
+                    }
+                }
             }
         }, "nodefs-local-http-accept").apply {
             isDaemon = true
@@ -67,10 +96,14 @@ class LocalHttpServer(
 
     private fun serve(client: Socket) {
         client.use { socket ->
+            socket.soTimeout = SOCKET_TIMEOUT_MS
             val input = BufferedInputStream(socket.getInputStream())
             val output = BufferedOutputStream(socket.getOutputStream())
             val request = try {
                 parseRequest(input)
+            } catch (_: SocketTimeoutException) {
+                runCatching { writeResponse(output, 408, "Request Timeout", "text/plain", "Request timed out".toByteArray()) }
+                return
             } catch (_: Throwable) {
                 writeResponse(output, 400, "Bad Request", "text/plain", "Bad request".toByteArray())
                 return
@@ -84,6 +117,8 @@ class LocalHttpServer(
                     return
                 }
                 handle(request, input, output)
+            } catch (_: SocketTimeoutException) {
+                runCatching { writeResponse(output, 408, "Request Timeout", "text/plain", "Request timed out".toByteArray()) }
             } catch (_: Throwable) {
                 runCatching { writeResponse(output, 500, "Internal Server Error", "text/plain", "Internal error".toByteArray()) }
             }
@@ -140,7 +175,7 @@ class LocalHttpServer(
     }
 
     private fun handle(request: Request, input: InputStream, output: OutputStream) {
-        val relative = runCatching { URLDecoder.decode(request.rawPath, "UTF-8") }.getOrNull()
+        val relative = runCatching { decodePath(request.rawPath) }.getOrNull()
             ?: return writeResponse(output, 400, "Bad Request", "text/plain", "Bad path".toByteArray())
         val target = resolve(relative) ?: return writeResponse(output, 403, "Forbidden", "text/plain", "Forbidden".toByteArray())
         if (!target.exists() && request.method != "PUT" && request.method != "MKCOL") {
@@ -157,13 +192,23 @@ class LocalHttpServer(
             "PUT" -> {
                 if (readOnly) return writeResponse(output, 403, "Forbidden", "text/plain", "Read-only server".toByteArray())
                 if (target.isDirectory) return writeResponse(output, 409, "Conflict", "text/plain", "Target is a folder".toByteArray())
-                val length = request.headers["content-length"]?.toLongOrNull() ?: 0L
+                val rawLength = request.headers["content-length"]
+                    ?: return writeResponse(output, 411, "Length Required", "text/plain", "Content-Length required".toByteArray())
+                val length = rawLength.toLongOrNull()?.takeIf { it >= 0L }
+                    ?: return writeResponse(output, 400, "Bad Request", "text/plain", "Invalid Content-Length".toByteArray())
                 val existed = target.exists()
-                target.parentFile?.let { parent -> if (!parent.exists() && !parent.mkdirs()) return writeResponse(output, 500, "Internal Server Error", "text/plain", "Could not create folder".toByteArray()) }
-                val temp = File(target.parentFile, ".${target.name}.${System.nanoTime()}.part")
+                val parent = target.parentFile
+                    ?: return writeResponse(output, 500, "Internal Server Error", "text/plain", "Invalid target path".toByteArray())
+                if (!parent.exists() && !parent.mkdirs()) {
+                    return writeResponse(output, 500, "Internal Server Error", "text/plain", "Could not create folder".toByteArray())
+                }
+                val temp = File(parent, ".${target.name}.${System.nanoTime()}.part")
                 try {
-                    FileOutputStream(temp).use { out -> copyLimited(input, out, length) }
-                    FileOps.movePath(temp, target)
+                    FileOutputStream(temp).use { out -> copyExact(input, out, length) }
+                    replaceAtomically(temp, target)
+                } catch (_: EOFException) {
+                    temp.delete()
+                    return writeResponse(output, 400, "Bad Request", "text/plain", "Incomplete upload".toByteArray())
                 } catch (error: Throwable) {
                     temp.delete()
                     throw error
@@ -188,6 +233,7 @@ class LocalHttpServer(
     }
 
     private fun resolve(requestPath: String): File? {
+        if (requestPath.contains('\u0000')) return null
         val decoded = requestPath.replace('\\', '/')
         val parts = decoded.split('/').filter { it.isNotEmpty() }
         if (parts.any { it == ".." || it == "." }) return null
@@ -227,13 +273,14 @@ class LocalHttpServer(
         val children = dir.listFiles()?.sortedWith(compareBy<File> { !it.isDirectory }.thenBy { it.name.lowercase() }).orEmpty()
         return buildString {
             append("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>Node FS share</title>")
-            append("<h1>Node FS share · ").append(relative.ifEmpty { "/" }).append("</h1><ul>")
+            append("<h1>Node FS share · ").append(escapeMarkup(relative.ifEmpty { "/" })).append("</h1><ul>")
             if (relative.isNotEmpty()) append("<li><a href=\"../\">../</a></li>")
             children.forEach { child ->
                 val name = if (child.isDirectory) child.name + "/" else child.name
-                append("<li><a href=\"").append(baseHref).append(encode(child.name)).append(if (child.isDirectory) "/" else "").append("\">")
-                    .append(name.replace("<", "&lt;").replace(">", "&gt;")).append("</a>")
-                if (!child.isDirectory) append(" <small>").append(FileFormats.formatSize(child.length())).append("</small>")
+                val href = baseHref + encode(child.name) + if (child.isDirectory) "/" else ""
+                append("<li><a href=\"").append(escapeMarkup(href)).append("\">")
+                    .append(escapeMarkup(name)).append("</a>")
+                if (!child.isDirectory) append(" <small>").append(escapeMarkup(FileFormats.formatSize(child.length()))).append("</small>")
                 append("</li>")
             }
             append("</ul>")
@@ -261,15 +308,15 @@ class LocalHttpServer(
     private fun appendPropfindResponse(builder: StringBuilder, file: File) {
         val relative = file.canonicalFile.relativeTo(root.canonicalFile).invariantSeparatorsPath
         val href = if (relative.isEmpty()) "/" else "/" + relative.split('/').joinToString("/") { encode(it) } + if (file.isDirectory) "/" else ""
-        builder.append("<D:response><D:href>").append(href.replace("&", "&amp;").replace("<", "&lt;")).append("</D:href>")
+        builder.append("<D:response><D:href>").append(escapeMarkup(href)).append("</D:href>")
         builder.append("<D:propstat><D:prop>")
-        builder.append("<D:displayname>").append(file.name.ifEmpty { "/" }.replace("&", "&amp;").replace("<", "&lt;")).append("</D:displayname>")
+        builder.append("<D:displayname>").append(escapeMarkup(file.name.ifEmpty { "/" })).append("</D:displayname>")
         if (file.isDirectory) {
             builder.append("<D:resourcetype><D:collection/></D:resourcetype>")
         } else {
             builder.append("<D:resourcetype/>")
             builder.append("<D:getcontentlength>").append(file.length()).append("</D:getcontentlength>")
-            builder.append("<D:getcontenttype>").append(FileClassifier.mimeTypeFor(file.name)).append("</D:getcontenttype>")
+            builder.append("<D:getcontenttype>").append(escapeMarkup(FileClassifier.mimeTypeFor(file.name))).append("</D:getcontenttype>")
         }
         builder.append("<D:getlastmodified>").append(httpDate(file.lastModified())).append("</D:getlastmodified>")
         builder.append("</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>")
@@ -297,14 +344,39 @@ class LocalHttpServer(
         output.flush()
     }
 
-    private fun copyLimited(input: InputStream, output: OutputStream, length: Long) {
+    private fun copyExact(input: InputStream, output: OutputStream, length: Long) {
         var remaining = length
         val buffer = ByteArray(64 * 1024)
         while (remaining > 0) {
             val read = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
-            if (read <= 0) break
+            if (read < 0) throw EOFException("Unexpected end of stream with $remaining bytes remaining")
+            if (read == 0) continue
             output.write(buffer, 0, read)
             remaining -= read
+        }
+    }
+
+    private fun replaceAtomically(temp: File, target: File) {
+        try {
+            Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
+
+    private fun decodePath(rawPath: String): String =
+        URLDecoder.decode(rawPath.replace("+", "%2B"), "UTF-8")
+
+    private fun escapeMarkup(value: String): String = buildString(value.length) {
+        for (ch in value) {
+            when (ch) {
+                '&' -> append("&amp;")
+                '<' -> append("&lt;")
+                '>' -> append("&gt;")
+                '"' -> append("&quot;")
+                '\'' -> append("&#39;")
+                else -> append(ch)
+            }
         }
     }
 
@@ -319,5 +391,10 @@ class LocalHttpServer(
 
     companion object {
         const val DEFAULT_PORT = 8080
+        private const val SOCKET_TIMEOUT_MS = 15_000
+        private const val REJECT_TIMEOUT_MS = 2_000
+        private const val CORE_WORKERS = 4
+        private const val MAX_WORKERS = 16
+        private const val MAX_QUEUED_CONNECTIONS = 32
     }
 }

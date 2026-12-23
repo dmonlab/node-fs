@@ -10,6 +10,9 @@ import com.dmonlab.nodefs.data.model.OperationType
 import com.dmonlab.nodefs.data.model.PendingOperation
 import com.dmonlab.nodefs.data.model.TrashItem
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,6 +20,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 import java.nio.file.AccessDeniedException
@@ -36,6 +40,7 @@ class QueueRepository(
     private val clock: () -> Long = { System.currentTimeMillis() },
     private val encryptSecret: (String) -> String = { it },
     private val decryptSecret: (String) -> String = { it },
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val mutex = Mutex()
     private val _running = MutableStateFlow(false)
@@ -63,10 +68,10 @@ class QueueRepository(
         newName: String? = null,
         archiveFormat: ArchiveFormat? = null,
         archivePassword: String? = null,
-    ): Long {
+    ): Long = withContext(ioDispatcher) {
         require(sources.isNotEmpty()) { "An operation needs at least one source." }
         val now = clock()
-        return operationDao.insert(
+        operationDao.insert(
             PendingOperationEntity(
                 type = type.name,
                 status = OperationStatus.PENDING.name,
@@ -164,7 +169,7 @@ class QueueRepository(
         mutex.withLock { operationDao.clearFinished() }
     }
 
-    private suspend fun executeWithPolicy(entity: PendingOperationEntity, policy: ConflictPolicy?) {
+    private suspend fun executeWithPolicy(entity: PendingOperationEntity, policy: ConflictPolicy?): Unit = withContext(ioDispatcher) {
         val startedAt = clock()
         operationDao.update(
             entity.copy(
@@ -236,14 +241,16 @@ class QueueRepository(
                 }
             }
         } catch (cancelled: CancellationException) {
-            operationDao.update(
-                running.copy(
-                    status = OperationStatus.PENDING.name,
-                    message = null,
-                    conflictPolicy = null,
-                    updatedAt = clock(),
-                ),
-            )
+            withContext(NonCancellable) {
+                operationDao.update(
+                    running.copy(
+                        status = OperationStatus.PENDING.name,
+                        message = null,
+                        conflictPolicy = null,
+                        updatedAt = clock(),
+                    ),
+                )
+            }
             throw cancelled
         } catch (error: Throwable) {
             operationDao.update(
@@ -260,7 +267,7 @@ class QueueRepository(
 
     // ---- Trash -------------------------------------------------------------------------------
 
-    suspend fun purgeExpiredTrash(olderThanMillis: Long = TRASH_RETENTION_MS): Int {
+    suspend fun purgeExpiredTrash(olderThanMillis: Long = TRASH_RETENTION_MS): Int = withContext(ioDispatcher) {
         val cutoff = clock() - olderThanMillis
         var purged = 0
         for (item in trashDao.getAll()) {
@@ -268,46 +275,52 @@ class QueueRepository(
                 runCatching {
                     FileOps.deletePathRecursively(File(item.trashPath))
                     trashDao.deleteById(item.id)
-                }.onSuccess { purged++ }
+                }.onFailure { if (it is CancellationException) throw it }
+                    .onSuccess { purged++ }
             }
         }
-        return purged
+        purged
     }
 
-    suspend fun restoreTrash(id: Long): Result<Unit> = runCatching {
-        val item = trashDao.getById(id) ?: throw IOException("That item is no longer in Trash.")
-        val trashed = File(item.trashPath)
-        if (!FileOps.existsNoFollow(trashed)) {
+    suspend fun restoreTrash(id: Long): Result<Unit> = withContext(ioDispatcher) {
+        runCatching {
+            val item = trashDao.getById(id) ?: throw IOException("That item is no longer in Trash.")
+            val trashed = File(item.trashPath)
+            if (!FileOps.existsNoFollow(trashed)) {
+                trashDao.deleteById(id)
+                throw IOException("The trashed item is no longer on disk.")
+            }
+            val original = File(item.originalPath)
+            if (FileOps.existsNoFollow(original)) {
+                throw IOException("An item named ${original.name} already exists in the original folder.")
+            }
+            original.parentFile?.let { parent ->
+                if (!parent.exists() && !parent.mkdirs()) throw IOException("Could not recreate ${parent.name}.")
+            }
+            FileOps.movePath(trashed, original)
             trashDao.deleteById(id)
-            throw IOException("The trashed item is no longer on disk.")
-        }
-        val original = File(item.originalPath)
-        if (FileOps.existsNoFollow(original)) {
-            throw IOException("An item named ${original.name} already exists in the original folder.")
-        }
-        original.parentFile?.let { parent ->
-            if (!parent.exists() && !parent.mkdirs()) throw IOException("Could not recreate ${parent.name}.")
-        }
-        FileOps.movePath(trashed, original)
-        trashDao.deleteById(id)
-        mediaScan(listOf(original.absolutePath))
+            mediaScan(listOf(original.absolutePath))
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
-    suspend fun deleteTrashItem(id: Long): Result<Unit> = runCatching {
-        val item = trashDao.getById(id) ?: return@runCatching
-        FileOps.deletePathRecursively(File(item.trashPath))
-        trashDao.deleteById(id)
+    suspend fun deleteTrashItem(id: Long): Result<Unit> = withContext(ioDispatcher) {
+        runCatching {
+            val item = trashDao.getById(id) ?: return@runCatching
+            FileOps.deletePathRecursively(File(item.trashPath))
+            trashDao.deleteById(id)
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
-    suspend fun emptyTrash(): Int {
+    suspend fun emptyTrash(): Int = withContext(ioDispatcher) {
         var removed = 0
         for (item in trashDao.getAll()) {
             runCatching {
                 FileOps.deletePathRecursively(File(item.trashPath))
                 trashDao.deleteById(item.id)
-            }.onSuccess { removed++ }
+            }.onFailure { if (it is CancellationException) throw it }
+                .onSuccess { removed++ }
         }
-        return removed
+        removed
     }
 
     private fun primaryName(entity: PendingOperationEntity): String =

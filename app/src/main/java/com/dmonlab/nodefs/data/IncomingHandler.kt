@@ -101,34 +101,33 @@ class IncomingHandler(private val context: Context) {
     }
 
     private fun copyToInbox(uri: Uri, mimeTypeHint: String?): File? {
-        val folder = inbox
-        val displayName = displayName(uri, mimeTypeHint)
-        val target = FileOps.uniqueChild(folder, displayName, isDirectory = false)
-        val source = when (uri.scheme) {
-            "file" -> {
-                val sourceFile = uri.path?.let(::File)
-                if (sourceFile == null || !sourceFile.isFile) throw IOException("The file is no longer available.")
-                sourceFile.inputStream()
-            }
-            else -> resolver.openInputStream(uri) ?: throw IOException("The other app didn't provide file data.")
+        // Only content:// URIs from other apps are accepted; see IncomingUriPolicy for why file://
+        // paths and Node FS's own providers are refused.
+        IncomingUriPolicy.rejectionReason(uri.scheme, uri.authority, context.packageName)?.let { reason ->
+            throw IOException(reason)
         }
+        val source = resolver.openInputStream(uri) ?: throw IOException("The other app didn't provide file data.")
         source.use { input ->
-            FileOutputStream(target).use { output -> input.copyTo(output, DEFAULT_BUFFER_SIZE) }
+            val folder = inbox
+            val displayName = displayName(uri, mimeTypeHint)
+            val target = FileOps.uniqueChild(folder, displayName, isDirectory = false)
+            try {
+                FileOutputStream(target).use { output -> input.copyTo(output, DEFAULT_BUFFER_SIZE) }
+            } catch (error: Throwable) {
+                target.delete()
+                throw error
+            }
+            return target
         }
-        return target
     }
 
     private fun displayName(uri: Uri, mimeTypeHint: String?): String {
         var name: String? = null
-        if (uri.scheme == "file") {
-            name = uri.path?.let { File(it).name }
-        } else {
-            runCatching {
-                resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                        if (index >= 0) name = cursor.getString(index)
-                    }
+        runCatching {
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (index >= 0) name = cursor.getString(index)
                 }
             }
         }

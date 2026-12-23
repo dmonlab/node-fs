@@ -49,10 +49,13 @@ object TiffDecoder {
 
         fun ints(tag: Int): LongArray? {
             val entry = tags[tag] ?: return null
+            val elemSize = typeSize(entry.type)
+            if (elemSize <= 0 || entry.count < 0 || entry.count > MAX_TAG_VALUES) return null
+            val totalBytes = entry.count.toLong() * elemSize.toLong()
+            if (entry.valueOffset < 0 || entry.valueOffset.toLong() + totalBytes > bytes.size.toLong()) return null
             val result = LongArray(entry.count)
             for (i in 0 until entry.count) {
-                val at = entry.valueOffset + i * typeSize(entry.type)
-                if (at < 0 || at + typeSize(entry.type) > bytes.size) return null
+                val at = entry.valueOffset + i * elemSize
                 result[i] = when (entry.type) {
                     1 -> reader.u8(at).toLong()
                     3 -> reader.u16(at).toLong()
@@ -73,6 +76,7 @@ object TiffDecoder {
         if (width <= 0 || height <= 0) throw IOException("Invalid TIFF dimensions.")
         if (width.toLong() * height.toLong() > MAX_PIXELS) throw IOException("TIFF image is too large to decode.")
         val samplesPerPixel = int(277, 1)?.coerceAtLeast(1) ?: 1
+        if (samplesPerPixel > MAX_SAMPLES_PER_PIXEL) throw IOException("Unsupported TIFF sample count: $samplesPerPixel.")
         val bitsArray = ints(258) ?: longArrayOf(1)
         val bits = bitsArray.firstOrNull()?.toInt()?.takeIf { it > 0 } ?: throw IOException("Invalid TIFF bit depth.")
         if (bitsArray.any { it.toInt() != bits }) throw IOException("Mixed TIFF sample depths aren't supported.")
@@ -91,7 +95,9 @@ object TiffDecoder {
         val colorMap = ints(320)
         val orientation = int(274, 1) ?: 1
 
-        val rowBytes = ((width.toLong() * samplesPerPixel * bits + 7) / 8).toInt()
+        val rowBytesLong = (width.toLong() * samplesPerPixel.toLong() * bits.toLong() + 7L) / 8L
+        if (rowBytesLong <= 0L || rowBytesLong > MAX_STRIP_BYTES) throw IOException("TIFF row is too large to decode.")
+        val rowBytes = rowBytesLong.toInt()
         val pixels = IntArray(width * height)
         var nextRow = 0
         for (stripIndex in stripOffsets.indices) {
@@ -146,9 +152,9 @@ object TiffDecoder {
         compression: Int,
         expected: Int,
     ): ByteArray = when (compression) {
-        1 -> bytes.copyOfRange(offset, offset + length)
+        1 -> bytes.copyOfRange(offset, offset + minOf(length, expected))
         32773 -> unpackBits(bytes, offset, length, expected)
-        5 -> decodeLzw(bytes, offset, length)
+        5 -> decodeLzw(bytes, offset, length, expected)
         else -> throw IOException("Unsupported TIFF compression: $compression.")
     }
 
@@ -177,8 +183,8 @@ object TiffDecoder {
         return out.toByteArray()
     }
 
-    private fun decodeLzw(bytes: ByteArray, offset: Int, length: Int): ByteArray {
-        val out = ByteArrayOutputStream()
+    private fun decodeLzw(bytes: ByteArray, offset: Int, length: Int, expected: Int): ByteArray {
+        val out = ByteArrayOutputStream(minOf(expected, length * 64).coerceAtLeast(0))
         var bitPosition = 0L
         val totalBits = length.toLong() * 8L
         fun readCode(size: Int): Int {
@@ -197,7 +203,7 @@ object TiffDecoder {
         var codeSize = 9
         var nextCode = 258
         var previous: ByteArray? = null
-        while (true) {
+        while (out.size() < expected) {
             val code = readCode(codeSize)
             if (code < 0) break
             if (code == 256) {
@@ -214,7 +220,8 @@ object TiffDecoder {
                 code == nextCode && previous != null -> previous + previous[0]
                 else -> throw IOException("Corrupt TIFF LZW data.")
             }
-            out.write(entry)
+            val room = expected - out.size()
+            out.write(entry, 0, minOf(entry.size, room))
             val prev = previous
             if (prev != null && nextCode < 4096) {
                 dictionary[nextCode] = prev + entry[0]
@@ -399,6 +406,8 @@ object TiffDecoder {
         return RasterImage(outWidth, outHeight, out)
     }
 
-    private const val MAX_PIXELS = 64L * 1024L * 1024L
-    private const val MAX_STRIP_BYTES = 256L * 1024L * 1024L
+    private const val MAX_PIXELS = 25L * 1024L * 1024L
+    private const val MAX_STRIP_BYTES = 64L * 1024L * 1024L
+    private const val MAX_SAMPLES_PER_PIXEL = 16
+    private const val MAX_TAG_VALUES = 1_000_000
 }

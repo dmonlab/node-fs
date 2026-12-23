@@ -588,7 +588,7 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
                     recomputeVisible()
                     if (_state.value.searchActive) scheduleSearch(immediate = true)
                     if (place is BrowsePlace.Category && place.category == QuickCategory.TRASH) {
-                        viewModelScope.launch { runCatching { queue.purgeExpiredTrash() } }
+                        viewModelScope.launch(Dispatchers.IO) { runCatching { queue.purgeExpiredTrash() } }
                     }
                 }
             }.onFailure { error ->
@@ -734,14 +734,17 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
     fun createFolder(rawName: String) {
         val directory = (_state.value.currentPlace as? BrowsePlace.Directory)?.path ?: return
         viewModelScope.launch {
-            runCatching { local.createDirectory(File(directory), rawName) }
+            runCatching { withContext(Dispatchers.IO) { local.createDirectory(File(directory), rawName) } }
                 .onSuccess { folder ->
                     container.messages.show("Created folder ${folder.name}")
                     local.invalidateCategoryCache()
                     launchLoad(_state.value.currentPlace, resetFilter = false, forceCategory = true)
                     loadCategorySummary(force = true)
                 }
-                .onFailure { container.messages.show(friendlyError(it)) }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    container.messages.show(friendlyError(it))
+                }
         }
     }
 
@@ -749,7 +752,7 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
         val directory = (_state.value.currentPlace as? BrowsePlace.Directory)?.path ?: return
         val template = FileTemplates.byId(templateId)
         viewModelScope.launch {
-            runCatching { local.createFile(File(directory), rawName, template) }
+            runCatching { withContext(Dispatchers.IO) { local.createFile(File(directory), rawName, template) } }
                 .onSuccess { file ->
                     container.messages.show("Created ${file.name}")
                     local.invalidateCategoryCache()
@@ -757,7 +760,10 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
                     launchLoad(_state.value.currentPlace, resetFilter = false, forceCategory = false)
                     _events.tryEmit(BrowseEvent.OpenEditor(file.absolutePath))
                 }
-                .onFailure { container.messages.show(friendlyError(it)) }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    container.messages.show(friendlyError(it))
+                }
         }
     }
 
@@ -952,7 +958,7 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
 
     fun restoreTrash(item: TrashItem) {
         viewModelScope.launch {
-            queue.restoreTrash(item.id)
+            withContext(Dispatchers.IO) { queue.restoreTrash(item.id) }
                 .onSuccess {
                     container.messages.show("Restored ${item.name} to ${File(item.originalPath).parent ?: "its original folder"}")
                     local.invalidateCategoryCache()
@@ -968,7 +974,7 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
 
     fun deleteTrashItem(item: TrashItem) {
         viewModelScope.launch {
-            queue.deleteTrashItem(item.id)
+            withContext(Dispatchers.IO) { queue.deleteTrashItem(item.id) }
                 .onSuccess { container.messages.show("Permanently deleted ${item.name}") }
                 .onFailure { container.messages.show(it.message ?: "Could not delete the item.") }
         }
@@ -976,9 +982,12 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
 
     fun emptyTrash() {
         viewModelScope.launch {
-            runCatching { queue.emptyTrash() }
+            runCatching { withContext(Dispatchers.IO) { queue.emptyTrash() } }
                 .onSuccess { count -> container.messages.show(if (count == 0) "Trash is already empty" else "Permanently deleted $count item${if (count == 1) "" else "s"}") }
-                .onFailure { container.messages.show(it.message ?: "Could not empty Trash.") }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    container.messages.show(it.message ?: "Could not empty Trash.")
+                }
         }
     }
 

@@ -38,21 +38,22 @@ class RemoteConnectionRepository(
             else -> normalizeRemotePath(draft.rootPath)
         }
         val privateKeyPath = if (type == RemoteType.SFTP) draft.privateKeyPath.trim() else ""
+        val useTls = if (type == RemoteType.WEBDAV) draft.useTls else true
+        val sameHostTarget = isSameTarget(existing, type, host, port, username, useTls)
+        val canPreserveSecrets = canPreserveSavedSecrets(existing, type, host, port, username, useTls, privateKeyPath)
         val encryptedPassword = when {
             type == RemoteType.CLOUD || (type == RemoteType.SFTP && privateKeyPath.isNotEmpty()) -> ""
             draft.password.isNotEmpty() -> vault.encrypt(draft.password)
-            existing != null && existing.type == type.name && existing.privateKeyPath == privateKeyPath -> existing.encryptedPassword
+            canPreserveSecrets -> existing?.encryptedPassword.orEmpty()
             else -> ""
         }
         val encryptedPassphrase = when {
             type != RemoteType.SFTP || privateKeyPath.isEmpty() -> ""
             draft.passphrase.isNotEmpty() -> vault.encrypt(draft.passphrase)
-            existing != null && existing.type == type.name && existing.privateKeyPath == privateKeyPath -> existing.encryptedPassphrase
+            canPreserveSecrets -> existing?.encryptedPassphrase.orEmpty()
             else -> ""
         }
-        val sameTarget = existing != null &&
-            existing.type == type.name && existing.host == host && existing.port == port && existing.username == username
-        val fingerprint = if (sameTarget) existing?.hostKeyFingerprint.orEmpty() else ""
+        val fingerprint = if (sameHostTarget) existing?.hostKeyFingerprint.orEmpty() else ""
         val entity = RemoteConnectionEntity(
             id = existing?.id ?: 0L,
             name = draft.name.trim(),
@@ -62,7 +63,7 @@ class RemoteConnectionRepository(
             username = username,
             encryptedPassword = encryptedPassword,
             rootPath = rootPath,
-            useTls = if (type == RemoteType.WEBDAV) draft.useTls else true,
+            useTls = useTls,
             hostKeyFingerprint = fingerprint,
             privateKeyPath = privateKeyPath,
             encryptedPassphrase = encryptedPassphrase,
@@ -116,13 +117,13 @@ class RemoteConnectionRepository(
         val username = if (type == RemoteType.CLOUD) "" else draft.username.trim()
         val rootPath = if (type == RemoteType.CLOUD) draft.rootPath.trim() else normalizeRemotePath(draft.rootPath)
         val privateKeyPath = if (type == RemoteType.SFTP) draft.privateKeyPath.trim() else ""
-        val sameTarget = existing != null &&
-            existing.type == type.name && existing.host == host && existing.port == port && existing.username == username &&
-            existing.privateKeyPath == privateKeyPath
+        val useTls = if (type == RemoteType.WEBDAV) draft.useTls else true
+        val sameHostTarget = isSameTarget(existing, type, host, port, username, useTls)
+        val canPreserveSecrets = canPreserveSavedSecrets(existing, type, host, port, username, useTls, privateKeyPath)
         val password = when {
             type == RemoteType.CLOUD || (type == RemoteType.SFTP && privateKeyPath.isNotEmpty()) -> ""
             draft.password.isNotEmpty() -> draft.password
-            sameTarget -> existing?.encryptedPassword?.let { encrypted ->
+            canPreserveSecrets -> existing?.encryptedPassword?.let { encrypted ->
                 runCatching { vault.decrypt(encrypted) }.getOrDefault("")
             } ?: ""
             else -> ""
@@ -130,7 +131,7 @@ class RemoteConnectionRepository(
         val passphrase = when {
             type != RemoteType.SFTP || privateKeyPath.isEmpty() -> ""
             draft.passphrase.isNotEmpty() -> draft.passphrase
-            sameTarget -> existing?.encryptedPassphrase?.let { encrypted ->
+            canPreserveSecrets -> existing?.encryptedPassphrase?.let { encrypted ->
                 runCatching { vault.decrypt(encrypted) }.getOrDefault("")
             } ?: ""
             else -> ""
@@ -144,13 +145,49 @@ class RemoteConnectionRepository(
             username = username,
             encryptedPassword = "",
             rootPath = rootPath,
-            useTls = if (type == RemoteType.WEBDAV) draft.useTls else true,
-            hostKeyFingerprint = if (sameTarget) existing?.hostKeyFingerprint.orEmpty() else "",
+            useTls = useTls,
+            hostKeyFingerprint = if (sameHostTarget) existing?.hostKeyFingerprint.orEmpty() else "",
             privateKeyPath = privateKeyPath,
             encryptedPassphrase = "",
         )
         return factory.open(candidate, password, passphrase, onHostKeyLearned = {}).use { backend ->
             backend.list(candidate.startPath()).size
         }
+    }
+
+    internal companion object {
+        /** True when [existing] points to the exact same remote endpoint, user, and TLS mode. */
+        internal fun isSameTarget(
+            existing: RemoteConnectionEntity?,
+            type: RemoteType,
+            host: String,
+            port: Int,
+            username: String,
+            useTls: Boolean,
+        ): Boolean {
+            if (existing == null) return false
+            val existingUseTls = if (existing.remoteType() == RemoteType.WEBDAV) existing.useTls else true
+            val newUseTls = if (type == RemoteType.WEBDAV) useTls else true
+            return existing.type == type.name &&
+                existing.host.equals(host, ignoreCase = true) &&
+                existing.port == port &&
+                existing.username == username &&
+                existingUseTls == newUseTls
+        }
+
+        /**
+         * Saved passwords and key passphrases may only be carried forward across edits when the
+         * endpoint, user, TLS setting, and key path are all unchanged.
+         */
+        internal fun canPreserveSavedSecrets(
+            existing: RemoteConnectionEntity?,
+            type: RemoteType,
+            host: String,
+            port: Int,
+            username: String,
+            useTls: Boolean,
+            privateKeyPath: String,
+        ): Boolean = isSameTarget(existing, type, host, port, username, useTls) &&
+            existing?.privateKeyPath == privateKeyPath
     }
 }

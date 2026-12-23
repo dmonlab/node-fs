@@ -5,10 +5,12 @@ import org.apache.commons.net.ftp.FTP
 import org.apache.commons.net.ftp.FTPClient
 import org.apache.commons.net.ftp.FTPFile
 import org.apache.commons.net.ftp.FTPSClient
+import org.apache.commons.net.util.TrustManagerUtils
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.time.Instant
+import javax.net.ssl.HttpsURLConnection
 
 /** FTP and explicit-TLS FTPS backend built on Apache Commons Net. */
 class FtpBackend(
@@ -18,7 +20,7 @@ class FtpBackend(
     password: String,
     explicitTls: Boolean,
 ) : RemoteBackend {
-    private val client: FTPClient = if (explicitTls) FTPSClient("TLS", false) else FTPClient()
+    private val client: FTPClient = if (explicitTls) secureClient() else FTPClient()
 
     init {
         client.connectTimeout = 15_000
@@ -88,5 +90,18 @@ class FtpBackend(
     override fun close() {
         runCatching { client.logout() }
         runCatching { client.disconnect() }
+    }
+
+    internal companion object {
+        /**
+         * Explicit-TLS client that validates the server certificate chain against the platform's
+         * trust anchors (honoring the app's network security config) and checks that the
+         * certificate matches the host name. Commons Net's default trust manager only checks the
+         * certificate validity dates, which would accept any self-signed or MITM certificate.
+         */
+        internal fun secureClient(): FTPSClient = FTPSClient("TLS", false).apply {
+            trustManager = TrustManagerUtils.getDefaultTrustManager(null)
+            hostnameVerifier = HttpsURLConnection.getDefaultHostnameVerifier()
+        }
     }
 }

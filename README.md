@@ -43,7 +43,7 @@ app/src/main/java/com/dmonlab/nodefs/
   NodeFsApplication.kt, AppContainer.kt, MainActivity.kt
   data/
     model/           FileEntry, queue models, archive formats, remote models
-    db/              Room entities, DAOs, NodeFsDatabase (v1, 4 tables)
+    db/              Room entities, DAOs, NodeFsDatabase (v3, migrations 1→2→3)
     remote/          SFTP, FTP/FTPS, SMB, WebDAV, Cloud SAF, SecretVault, repository, factory
     FileClassifier, FileBrowserLogic, FileFormats, FileOps, FileTemplates
     ArchiveManager, OperationEngine, TrashStore, QueueRepository

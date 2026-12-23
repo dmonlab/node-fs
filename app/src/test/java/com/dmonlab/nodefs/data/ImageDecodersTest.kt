@@ -233,6 +233,42 @@ class ImageDecodersTest {
         assertEquals((0xFF shl 24) or (4 shl 16) or (5 shl 8) or 6, decoded.argb[1])
     }
 
+    @Test
+    fun tiffRejectsExcessiveSamplesAndBoundsLzwOutput() {
+        val excessiveSamples = buildTiff(
+            little = true,
+            width = 1,
+            height = 1,
+            bits = listOf(8),
+            samples = 100,
+            photometric = 2,
+            strip = byteArrayOf(1, 2, 3),
+        )
+        try {
+            TiffDecoder.decode(excessiveSamples)
+            fail("Expected excessive samplesPerPixel to be rejected")
+        } catch (_: IOException) {
+            // expected
+        }
+
+        // LZW stream emitting more bytes than expected (2 bytes needed for 2x1 grayscale) stops safely at expected size.
+        val longLzw = packNineBitCodes(listOf(256, 10, 20, 30, 40, 50, 60, 70, 80, 257))
+        val bounded = buildTiff(
+            little = true,
+            width = 2,
+            height = 1,
+            bits = listOf(8),
+            samples = 1,
+            photometric = 1,
+            compression = 5,
+            strip = longLzw,
+        )
+        val image = TiffDecoder.decode(bounded)
+        assertEquals(2, image.width)
+        assertEquals(0xFF0A0A0A.toInt(), image.argb[0])
+        assertEquals(0xFF141414.toInt(), image.argb[1])
+    }
+
     // ---- Builders ----------------------------------------------------------------------------
 
     private fun tgaHeader(width: Int, height: Int, depth: Int, descriptor: Int, type: Int): ByteArray {

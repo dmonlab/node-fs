@@ -538,6 +538,43 @@ class OperationEngineTest {
         }
     }
 
+    @Test
+    fun failedOverwritePreservesExistingDestination() {
+        // Compress of an empty folder fails in ArchiveManager.create; existing destination must survive.
+        val emptyFolder = temp.newFolder("empty-compress-src")
+        val existingArchive = File(temp.root, "keep.zip").apply { writeText("precious archive") }
+        try {
+            engine.execute(
+                op(OperationType.COMPRESS, emptyFolder.path, destination = existingArchive.path, archiveFormat = "ZIP"),
+                ConflictPolicy.OVERWRITE,
+            )
+            fail("Expected empty folder compress to fail")
+        } catch (_: IOException) {
+            // expected
+        }
+        assertEquals("precious archive", existingArchive.readText())
+
+        // Extract of an archive that fails mid-extraction over an existing file must leave the existing file intact.
+        val badArchive = File(temp.root, "bad-extract.zip")
+        org.apache.commons.compress.archivers.zip.ZipArchiveOutputStream(badArchive).use { out ->
+            out.putArchiveEntry(org.apache.commons.compress.archivers.zip.ZipArchiveEntry("../escape.txt"))
+            out.write("evil".toByteArray())
+            out.closeArchiveEntry()
+        }
+        val preserved = File(temp.root, "preserved-target").apply { writeText("do not lose me") }
+        try {
+            engine.execute(
+                op(OperationType.EXTRACT, badArchive.path, destination = preserved.path),
+                ConflictPolicy.OVERWRITE,
+            )
+            fail("Expected traversal archive extract to fail")
+        } catch (_: IOException) {
+            // expected
+        }
+        assertTrue(preserved.isFile)
+        assertEquals("do not lose me", preserved.readText())
+    }
+
     private fun isCaseSensitiveVolume(dir: File): Boolean {
         val probeLower = File(dir, ".case-probe")
         val probeUpper = File(dir, ".CASE-PROBE")

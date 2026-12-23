@@ -56,28 +56,28 @@ class WebDavBackend(
         }
     }
 
-    private fun propfind(url: HttpUrl): Response {
-        var currentUrl = url
-        var attempt = 0
+    private fun propfind(url: HttpUrl): Response = executeWithSafeRedirects(url) { currentUrl ->
+        Request.Builder()
+            .url(currentUrl)
+            .method("PROPFIND", PROPFIND_BODY.toRequestBody(XML_MEDIA_TYPE))
+            .header("Depth", "1")
+            .apply { authorization?.let { header("Authorization", it) } }
+            .build()
+    }
+
+    private fun executeWithSafeRedirects(initialUrl: HttpUrl, buildRequest: (HttpUrl) -> Request): Response {
+        var currentUrl = initialUrl
+        var redirects = 0
         while (true) {
-            val request = Request.Builder()
-                .url(currentUrl)
-                .method("PROPFIND", PROPFIND_BODY.toRequestBody(XML_MEDIA_TYPE))
-                .header("Depth", "1")
-                .apply { authorization?.let { header("Authorization", it) } }
-                .build()
-            val response = sharedClient.newCall(request).execute()
-            if (response.code !in REDIRECT_CODES || attempt >= 1) return response
+            val response = sharedClient.newCall(buildRequest(currentUrl)).execute()
+            if (response.code !in REDIRECT_CODES) return response
             val location = response.header("Location")
             response.close()
-            if (location.isNullOrBlank()) throw IOException("WebDAV server returned a redirect without a location.")
-            val next = currentUrl.resolve(location) ?: throw IOException("WebDAV server returned an invalid redirect.")
-            // Never forward credentials to a different scheme, host or port.
-            if (next.scheme != currentUrl.scheme || next.host != currentUrl.host || next.port != currentUrl.port) {
-                throw IOException("WebDAV server redirected to a different host. Use the final server address in the connection settings.")
+            if (redirects >= MAX_REDIRECTS) {
+                throw IOException("WebDAV server returned too many redirects.")
             }
-            currentUrl = next
-            attempt++
+            currentUrl = validateRedirectTarget(currentUrl, location)
+            redirects++
         }
     }
 
@@ -149,14 +149,15 @@ class WebDavBackend(
 
     override fun download(path: String, target: File) {
         val url = buildUrl(normalizeRemotePath(path), collection = false)
-        val request = Request.Builder()
-            .url(url)
-            .get()
-            .apply { authorization?.let { header("Authorization", it) } }
-            .build()
         target.parentFile?.mkdirs()
         try {
-            sharedClient.newCall(request).execute().use { response ->
+            executeWithSafeRedirects(url) { currentUrl ->
+                Request.Builder()
+                    .url(currentUrl)
+                    .get()
+                    .apply { authorization?.let { header("Authorization", it) } }
+                    .build()
+            }.use { response ->
                 if (!response.isSuccessful) throw webDavError(response)
                 val body = response.body ?: throw IOException("The WebDAV server returned an empty response.")
                 body.byteStream().use { input -> target.outputStream().use { output -> input.copyTo(output, DEFAULT_BUFFER_SIZE) } }
@@ -200,13 +201,31 @@ class WebDavBackend(
         private const val PROPFIND_BODY =
             """<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:getcontentlength/><d:getlastmodified/><d:displayname/><d:getcontenttype/></d:prop></d:propfind>"""
         private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
+        private const val MAX_REDIRECTS = 3
+
+        /**
+         * Validates a WebDAV redirect target. Rejects cross-scheme, cross-host or cross-port
+         * redirects so credentials are never leaked and HTTPS connections cannot be downgraded.
+         */
+        internal fun validateRedirectTarget(currentUrl: HttpUrl, location: String?): HttpUrl {
+            if (location.isNullOrBlank()) throw IOException("WebDAV server returned a redirect without a location.")
+            val next = currentUrl.resolve(location) ?: throw IOException("WebDAV server returned an invalid redirect.")
+            if (!next.scheme.equals(currentUrl.scheme, ignoreCase = true) ||
+                !next.host.equals(currentUrl.host, ignoreCase = true) ||
+                next.port != currentUrl.port
+            ) {
+                throw IOException("WebDAV server redirected to a different origin. Use the final server address in the connection settings.")
+            }
+            return next
+        }
+
         private val sharedClient: OkHttpClient by lazy {
             OkHttpClient.Builder()
                 .connectTimeout(15, TimeUnit.SECONDS)
                 .readTimeout(30, TimeUnit.SECONDS)
                 .writeTimeout(30, TimeUnit.SECONDS)
-                .followRedirects(true)
-                .followSslRedirects(true)
+                .followRedirects(false)
+                .followSslRedirects(false)
                 .retryOnConnectionFailure(true)
                 .build()
         }

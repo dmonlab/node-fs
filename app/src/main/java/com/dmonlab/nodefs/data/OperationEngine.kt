@@ -5,8 +5,10 @@ import com.dmonlab.nodefs.data.model.OperationType
 import com.dmonlab.nodefs.data.model.PendingOperation
 import java.io.File
 import java.io.IOException
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.LinkOption
+import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.BasicFileAttributes
 
 sealed interface EngineOutcome {
@@ -39,6 +41,7 @@ class OperationEngine(
     private val archiveManager: ArchiveManager = ArchiveManager(),
 ) {
     private class ConflictSignal(val detail: String) : Exception(detail)
+    private data class ResolvedTarget(val file: File, val overwriteExisting: Boolean)
 
     fun execute(operation: PendingOperation, policy: ConflictPolicy? = null): EngineOutcome {
         return try {
@@ -94,9 +97,18 @@ class OperationEngine(
             throw IOException("Can't $action ${source.name} because destination ${candidate.name} contains the source.")
         }
 
-        val target = resolveTarget(candidate, policy, "${candidate.name} already exists in ${destinationDir.name.ifEmpty { destinationDir.absolutePath }}.")
+        val resolved = resolveTarget(candidate, policy, "${candidate.name} already exists in ${destinationDir.name.ifEmpty { destinationDir.absolutePath }}.")
             ?: return EngineOutcome.Skipped("Skipped ${source.name}")
-        if (move) FileOps.movePath(source, target) else FileOps.copyPath(source, target)
+        val target = resolved.file
+        if (resolved.overwriteExisting) {
+            if (move) {
+                moveOverwritingSafely(source, target)
+            } else {
+                copyOverwritingSafely(source, target)
+            }
+        } else {
+            if (move) FileOps.movePath(source, target) else FileOps.copyPath(source, target)
+        }
         return EngineOutcome.Success("$verb ${source.name}", target.absolutePath)
     }
 
@@ -111,9 +123,18 @@ class OperationEngine(
         // A case-only rename on a case-insensitive volume resolves to the same entry; don't delete it.
         val caseOnlyRename = source.name.equals(newName, ignoreCase = true) &&
             isSameDirectoryEntry(parent, source, candidate)
-        val target = if (caseOnlyRename) candidate else resolveTarget(candidate, policy, "An item named ${candidate.name} already exists here.")
+        if (caseOnlyRename) {
+            FileOps.movePath(source, candidate)
+            return EngineOutcome.Success("Renamed ${source.name} to ${candidate.name}", candidate.absolutePath)
+        }
+        val resolved = resolveTarget(candidate, policy, "An item named ${candidate.name} already exists here.")
             ?: return EngineOutcome.Skipped("Skipped ${source.name}")
-        FileOps.movePath(source, target)
+        val target = resolved.file
+        if (resolved.overwriteExisting) {
+            replaceWithBackup(source, target)
+        } else {
+            FileOps.movePath(source, target)
+        }
         return EngineOutcome.Success("Renamed ${source.name} to ${target.name}", target.absolutePath)
     }
 
@@ -145,9 +166,22 @@ class OperationEngine(
             ?: ArchiveFormat.detect(destination.name)
             ?: throw IOException("Unsupported archive format.")
         val parent = destination.parentFile ?: throw IOException("Invalid archive destination.")
-        val target = resolveTarget(destination, policy, "${destination.name} already exists here.")
+        val resolved = resolveTarget(destination, policy, "${destination.name} already exists here.")
             ?: return EngineOutcome.Skipped("Skipped ${destination.name}")
-        archiveManager.create(sources, target, format, operation.archivePassword.ifBlank { null })
+        val target = resolved.file
+        if (resolved.overwriteExisting && isRealDirectory(target)) {
+            val staged = uniqueSiblingTemp(parent, target.name, "stage")
+            try {
+                archiveManager.create(sources, staged, format, operation.archivePassword.ifBlank { null })
+                replacePathSafely(staged, target)
+            } catch (error: Throwable) {
+                runCatching { FileOps.deletePathRecursively(staged) }
+                throw error
+            }
+        } else {
+            // ArchiveManager.create writes to a sibling temp file and replaces target atomically.
+            archiveManager.create(sources, target, format, operation.archivePassword.ifBlank { null })
+        }
         return EngineOutcome.Success("Created ${target.name}", target.absolutePath)
     }
 
@@ -156,16 +190,35 @@ class OperationEngine(
         if (!archive.isFile) throw IOException("${archive.name} no longer exists.")
         val preferredDestination = File(operation.destinationPath ?: throw IOException("No extraction folder was chosen."))
         var destinationDir = preferredDestination
+        var overwriteNonDirectory = false
 
         if (FileOps.existsNoFollow(destinationDir) && !destinationDir.isDirectory) {
-            destinationDir = resolveTarget(
+            val resolved = resolveTarget(
                 destinationDir,
                 policy,
                 "A file named ${destinationDir.name} already exists at the destination.",
             ) ?: return EngineOutcome.Skipped("Skipped ${archive.name}")
+            destinationDir = resolved.file
+            overwriteNonDirectory = resolved.overwriteExisting
         }
 
         val password = operation.archivePassword.ifBlank { null }
+        if (overwriteNonDirectory) {
+            val parent = destinationDir.parentFile ?: throw IOException("Invalid extraction folder.")
+            val stagedDir = uniqueSiblingTemp(parent, destinationDir.name, "extract")
+            try {
+                archiveManager.extractAll(archive, stagedDir, overwrite = true, password = password)
+                replacePathSafely(stagedDir, destinationDir)
+            } catch (error: Throwable) {
+                runCatching { FileOps.deletePathRecursively(stagedDir) }
+                throw error
+            }
+            return EngineOutcome.Success(
+                "Extracted ${archive.name} to ${destinationDir.name.ifEmpty { destinationDir.absolutePath }}",
+                destinationDir.absolutePath,
+            )
+        }
+
         val conflicts = if (destinationDir.isDirectory) archiveManager.conflictingEntries(archive, destinationDir, password) else emptyList()
         if (conflicts.isNotEmpty()) {
             when (policy) {
@@ -189,19 +242,93 @@ class OperationEngine(
         )
     }
 
-    private fun resolveTarget(candidate: File, policy: ConflictPolicy?, conflictMessage: String): File? {
-        if (!FileOps.existsNoFollow(candidate)) return candidate
+    private fun resolveTarget(candidate: File, policy: ConflictPolicy?, conflictMessage: String): ResolvedTarget? {
+        if (!FileOps.existsNoFollow(candidate)) return ResolvedTarget(candidate, overwriteExisting = false)
         return when (policy) {
             null -> throw ConflictSignal(conflictMessage)
-            ConflictPolicy.OVERWRITE -> {
-                FileOps.deletePathRecursively(candidate)
-                candidate
-            }
+            ConflictPolicy.OVERWRITE -> ResolvedTarget(candidate, overwriteExisting = true)
             ConflictPolicy.KEEP_BOTH -> {
                 val parent = candidate.parentFile ?: throw IOException("Invalid destination.")
-                FileOps.uniqueDestination(parent, candidate.name, candidate.isDirectory)
+                ResolvedTarget(FileOps.uniqueDestination(parent, candidate.name, candidate.isDirectory), overwriteExisting = false)
             }
             ConflictPolicy.SKIP -> null
+        }
+    }
+
+    private fun copyOverwritingSafely(source: File, target: File) {
+        val parent = target.parentFile ?: throw IOException("Invalid destination.")
+        val staged = uniqueSiblingTemp(parent, target.name, "stage")
+        try {
+            FileOps.copyPath(source, staged)
+            replacePathSafely(staged, target)
+        } catch (error: Throwable) {
+            runCatching { FileOps.deletePathRecursively(staged) }
+            throw error
+        }
+    }
+
+    private fun moveOverwritingSafely(source: File, target: File) {
+        val parent = target.parentFile ?: throw IOException("Invalid destination.")
+        val staged = uniqueSiblingTemp(parent, target.name, "stage")
+        val movedDirectly = try {
+            Files.move(source.toPath(), staged.toPath())
+            true
+        } catch (_: IOException) {
+            false
+        }
+        if (movedDirectly) {
+            try {
+                replacePathSafely(staged, target)
+            } catch (error: Throwable) {
+                runCatching { Files.move(staged.toPath(), source.toPath()) }
+                throw error
+            }
+            return
+        }
+        try {
+            FileOps.copyPath(source, staged)
+            replacePathSafely(staged, target)
+        } catch (error: Throwable) {
+            runCatching { FileOps.deletePathRecursively(staged) }
+            throw error
+        }
+        FileOps.deletePathRecursively(source)
+    }
+
+    private fun replacePathSafely(staged: File, target: File) {
+        if (!isRealDirectory(staged) && !isRealDirectory(target)) {
+            try {
+                Files.move(staged.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(staged.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+            return
+        }
+        replaceWithBackup(staged, target)
+    }
+
+    private fun replaceWithBackup(replacement: File, target: File) {
+        val parent = target.parentFile ?: throw IOException("Invalid destination.")
+        val backup = uniqueSiblingTemp(parent, target.name, "bak")
+        Files.move(target.toPath(), backup.toPath())
+        try {
+            Files.move(replacement.toPath(), target.toPath())
+        } catch (error: Throwable) {
+            runCatching { Files.move(backup.toPath(), target.toPath()) }
+            throw error
+        }
+        FileOps.deletePathRecursively(backup)
+    }
+
+    private fun isRealDirectory(file: File): Boolean =
+        Files.isDirectory(file.toPath(), LinkOption.NOFOLLOW_LINKS)
+
+    private fun uniqueSiblingTemp(parent: File, name: String, suffix: String): File {
+        var attempt = 0
+        while (true) {
+            val candidate = File(parent, ".$name.${System.nanoTime()}.$attempt.$suffix")
+            if (!FileOps.existsNoFollow(candidate)) return candidate
+            attempt++
         }
     }
 

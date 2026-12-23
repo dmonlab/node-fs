@@ -89,6 +89,16 @@ class EpubParserTest {
         }
     }
 
+    @Test
+    fun boundsOversizedChapterWithoutOom() {
+        val file = File(temp.root, "big.epub")
+        val bigParagraph = "A".repeat(700_000)
+        writeEpub(file, mapOf("chapter1.xhtml" to "<html><body><h1>Big</h1><p>$bigParagraph</p></body></html>"))
+        val book = EpubParser.parse(file)
+        assertEquals(1, book.chapters.size)
+        assertTrue(book.chapters[0].text.length <= 512 * 1024)
+    }
+
     private fun writeEpub(file: File, entries: Map<String, String>) {
         ZipOutputStream(FileOutputStream(file)).use { zip ->
             entries.forEach { (name, text) ->

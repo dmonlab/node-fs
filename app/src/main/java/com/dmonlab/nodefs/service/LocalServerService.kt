@@ -25,6 +25,17 @@ class LocalServerService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        createChannel()
+        // Call startForeground promptly before doing startup work so startForegroundService()
+        // never triggers ForegroundServiceDidNotStartInTimeException even if startup fails.
+        startForeground(
+            NOTIFICATION_ID,
+            buildNotification(
+                title = "Starting Node FS share",
+                text = "Preparing local sharing server…",
+                bigText = null,
+            ),
+        )
         val config = LocalServerConfig(
             rootPath = intent?.getStringExtra(EXTRA_ROOT).orEmpty(),
             port = intent?.getIntExtra(EXTRA_PORT, 8080) ?: 8080,
@@ -32,15 +43,27 @@ class LocalServerService : Service() {
             password = intent?.getStringExtra(EXTRA_PASSWORD).orEmpty(),
             readOnly = intent?.getBooleanExtra(EXTRA_READ_ONLY, true) ?: true,
         )
-        createChannel()
         val started = LocalServerManager.start(config)
         if (!started) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
         }
         val port = LocalServerManager.state.value.port
         val addresses = LocalServerManager.localAddresses()
         val text = if (addresses.isEmpty()) "http://127.0.0.1:$port" else addresses.joinToString(", ") { "http://$it:$port" }
+        startForeground(
+            NOTIFICATION_ID,
+            buildNotification(
+                title = "Node FS share is running",
+                text = text,
+                bigText = "Sharing ${config.rootPath} at $text",
+            ),
+        )
+        return START_NOT_STICKY
+    }
+
+    private fun buildNotification(title: String, text: String, bigText: String?) = run {
         val stopIntent = Intent(this, LocalServerService::class.java).setAction(ACTION_STOP)
         val stopPending = PendingIntent.getService(
             this,
@@ -54,17 +77,15 @@ class LocalServerService : Service() {
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+        NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_cloud)
-            .setContentTitle("Node FS share is running")
+            .setContentTitle(title)
             .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText("Sharing ${config.rootPath} at $text"))
+            .apply { if (bigText != null) setStyle(NotificationCompat.BigTextStyle().bigText(bigText)) }
             .setContentIntent(openPending)
             .setOngoing(true)
             .addAction(0, "Stop", stopPending)
             .build()
-        startForeground(NOTIFICATION_ID, notification)
-        return START_NOT_STICKY
     }
 
     override fun onDestroy() {

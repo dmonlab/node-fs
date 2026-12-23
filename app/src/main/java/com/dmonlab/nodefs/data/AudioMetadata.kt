@@ -160,7 +160,7 @@ object AudioMetadataStore {
     }
 
     private fun writeId3(source: File, target: File, metadata: AudioMetadata) {
-        val frames = buildList {
+        val managedFrames = buildList {
             add(textFrame("TIT2", metadata.title))
             add(textFrame("TPE1", metadata.artist))
             add(textFrame("TALB", metadata.album))
@@ -168,6 +168,8 @@ object AudioMetadataStore {
             add(textFrame("TYER", metadata.year))
             add(textFrame("TCON", metadata.genre))
         }.filter { it.isNotEmpty() }
+        val preservedFrames = runCatching { readExistingUnmanagedId3Frames(source) }.getOrDefault(emptyList())
+        val frames = managedFrames + preservedFrames
         val payloadSize = frames.sumOf { it.size }
         val audioStart: Long
         val audioEnd: Long
@@ -212,6 +214,71 @@ object AudioMetadataStore {
                 }
             }
         }
+    }
+
+    /**
+     * Copies non-managed ID3v2.3/2.4 frames (such as APIC cover art, COMM comments, USLT lyrics,
+     * TXXX custom tags) from [source] normalized into ID3v2.3 frame headers so editing basic text
+     * tags never discards embedded artwork or extra metadata.
+     */
+    private fun readExistingUnmanagedId3Frames(source: File): List<ByteArray> {
+        val preserved = mutableListOf<ByteArray>()
+        var preservedBytes = 0L
+        RandomAccessFile(source, "r").use { raf ->
+            val length = raf.length()
+            if (length < 10) return emptyList()
+            val header = ByteArray(10)
+            raf.seek(0)
+            raf.readFully(header)
+            if (!header.copyOfRange(0, 3).contentEquals("ID3".toByteArray(Charsets.US_ASCII))) return emptyList()
+            val major = header[3].toInt() and 0xFF
+            val flags = header[5].toInt() and 0xFF
+            // Only copy v2.3/v2.4 frames without tag-wide unsynchronisation.
+            if (major != 3 && major != 4) return emptyList()
+            if (flags and 0x80 != 0) return emptyList()
+            val tagSize = syncSafe(header, 6)
+            val tagEnd = (10L + tagSize).coerceAtMost(length)
+            var pos = 10L
+            if (flags and 0x40 != 0) {
+                if (pos + 4 <= tagEnd) {
+                    val ext = ByteArray(4)
+                    raf.seek(pos)
+                    raf.readFully(ext)
+                    val extSize = if (major >= 4) syncSafe(ext, 0) else be32(ext, 0)
+                    pos += if (major >= 4) extSize.coerceAtLeast(4).toLong() else extSize.toLong() + 4L
+                }
+            }
+            while (pos + 10L <= tagEnd) {
+                val frameHeader = ByteArray(10)
+                raf.seek(pos)
+                raf.readFully(frameHeader)
+                if (frameHeader[0].toInt() == 0) break
+                val id = String(frameHeader, 0, 4, Charsets.ISO_8859_1)
+                if (!id.all { it in 'A'..'Z' || it in '0'..'9' }) break
+                val frameSize = if (major == 4) syncSafe(frameHeader, 4) else be32(frameHeader, 4)
+                if (frameSize <= 0 || pos + 10L + frameSize > tagEnd) break
+                pos += 10L
+                val v4FormatFlags = if (major == 4) frameHeader[9].toInt() and 0x0F else 0
+                if (id !in MANAGED_ID3_FRAMES && v4FormatFlags == 0 && preservedBytes + 10L + frameSize <= MAX_PRESERVED_ID3_BYTES) {
+                    val frame = ByteArray(10 + frameSize)
+                    frameHeader.copyInto(frame, destinationOffset = 0, startIndex = 0, endIndex = 4)
+                    frame[4] = ((frameSize shr 24) and 0xFF).toByte()
+                    frame[5] = ((frameSize shr 16) and 0xFF).toByte()
+                    frame[6] = ((frameSize shr 8) and 0xFF).toByte()
+                    frame[7] = (frameSize and 0xFF).toByte()
+                    if (major == 3) {
+                        frame[8] = frameHeader[8]
+                        frame[9] = frameHeader[9]
+                    }
+                    raf.seek(pos)
+                    raf.readFully(frame, 10, frameSize)
+                    preserved.add(frame)
+                    preservedBytes += frame.size
+                }
+                pos += frameSize
+            }
+        }
+        return preserved
     }
 
     private fun textFrame(id: String, value: String): ByteArray {
@@ -540,6 +607,9 @@ object AudioMetadataStore {
             ((bytes[offset + 1].toLong() and 0xFF) shl 8) or
             ((bytes[offset + 2].toLong() and 0xFF) shl 16) or
             ((bytes[offset + 3].toLong() and 0xFF) shl 24)
+
+    private val MANAGED_ID3_FRAMES = setOf("TIT2", "TPE1", "TALB", "TRCK", "TYER", "TDRC", "TCON")
+    private const val MAX_PRESERVED_ID3_BYTES = 32L * 1024L * 1024L
 
     private val genres = listOf(
         "Blues", "Classic Rock", "Country", "Dance", "Disco", "Funk", "Grunge", "Hip-Hop", "Jazz", "Metal",
