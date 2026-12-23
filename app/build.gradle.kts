@@ -143,7 +143,15 @@ dependencies {
 }
 
 // Copy built APKs to the host handoff folder when it is available (VM only).
-val sharedApkDir = rootProject.file("/home/rgb/shared/${rootProject.projectDir.name}")
+// Override the base handoff directory with -PsharedApkRoot=<path> or SHARED_APK_ROOT;
+// defaults to ~/shared.
+val sharedApkRoot = listOf(
+    providers.gradleProperty("sharedApkRoot").orNull,
+    providers.environmentVariable("SHARED_APK_ROOT").orNull,
+).firstOrNull { !it.isNullOrBlank() }
+    ?.let { rootProject.file(it) }
+    ?: File(System.getProperty("user.home"), "shared")
+val sharedApkDir = File(sharedApkRoot, rootProject.projectDir.name)
 listOf("Debug" to "assembleDebug", "Release" to "assembleRelease").forEach { (variant, assembleTask) ->
     val copyTask = tasks.register<Copy>("copy${variant}ApkToShared") {
         group = "distribution"

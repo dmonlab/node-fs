@@ -22,11 +22,17 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetState
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,6 +41,51 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+
+/**
+ * State holder for a [NodeFsTray] / [NodeFsActionTray] bottom sheet.
+ *
+ * [hideAndThen] mirrors the m3e-template hide-before-navigate pattern: navigate, open another
+ * sheet or start a follow-up action only once the current tray has finished hiding, so two modal
+ * sheets never stack during the transition.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Stable
+class NodeFsTrayState internal constructor(
+    internal val sheetState: SheetState,
+    private val scope: CoroutineScope,
+) {
+    fun hideAndThen(action: () -> Unit) {
+        scope.launch { sheetState.hide() }.invokeOnCompletion { cause ->
+            if (cause == null && !sheetState.isVisible) action()
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun rememberNodeFsTrayState(): NodeFsTrayState {
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+    )
+    val scope = rememberCoroutineScope()
+    return remember(sheetState, scope) { NodeFsTrayState(sheetState, scope) }
+}
+
+/**
+ * Lets tray content run an action after the enclosing tray has finished hiding. Tray action rows
+ * use it automatically; custom buttons can read it inside a tray's `actions` slot.
+ */
+private val LocalTrayHideThen = staticCompositionLocalOf<((() -> Unit) -> Unit)?> { null }
+
+@Composable
+fun rememberTrayHideThen(): (() -> Unit) -> Unit {
+    val hideThen = LocalTrayHideThen.current
+    return hideThen ?: { action -> action() }
+}
 
 /**
  * Shared Material 3 Expressive bottom tray for forms, confirmations and pickers.
@@ -50,6 +101,7 @@ fun NodeFsTray(
     title: String,
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
+    trayState: NodeFsTrayState = rememberNodeFsTrayState(),
     subtitle: String? = null,
     @DrawableRes leadingIcon: Int? = null,
     leadingTint: Color = MaterialTheme.colorScheme.primary,
@@ -58,77 +110,79 @@ fun NodeFsTray(
     actions: (@Composable RowScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val sheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
-    ModalBottomSheet(
-        onDismissRequest = onDismissRequest,
-        sheetState = sheetState,
-        modifier = modifier,
-    ) {
-        if (fillHeight) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight()
-                    .imePadding(),
-            ) {
-                TrayHeader(
-                    title = title,
-                    subtitle = subtitle,
-                    leadingIcon = leadingIcon,
-                    leadingTint = leadingTint,
-                    trailing = trailing,
-                    modifier = Modifier.padding(start = 20.dp, end = 12.dp),
-                )
+    val sheetState = trayState.sheetState
+    val hideThen = remember(trayState) {
+        { action: () -> Unit -> trayState.hideAndThen(action) }
+    }
+    CompositionLocalProvider(LocalTrayHideThen provides hideThen) {
+        ModalBottomSheet(
+            onDismissRequest = onDismissRequest,
+            sheetState = sheetState,
+            modifier = modifier,
+        ) {
+            if (fillHeight) {
                 Column(
                     modifier = Modifier
-                        .weight(1f)
                         .fillMaxWidth()
+                        .fillMaxHeight()
+                        .imePadding(),
+                ) {
+                    TrayHeader(
+                        title = title,
+                        subtitle = subtitle,
+                        leadingIcon = leadingIcon,
+                        leadingTint = leadingTint,
+                        trailing = trailing,
+                        modifier = Modifier.padding(start = 20.dp, end = 12.dp),
+                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 20.dp)
+                            .padding(top = 16.dp, bottom = 8.dp),
+                        content = content,
+                    )
+                    if (actions != null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp)
+                                .padding(top = 8.dp, bottom = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            content = actions,
+                        )
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .imePadding()
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 20.dp)
-                        .padding(top = 16.dp, bottom = 8.dp),
-                    content = content,
-                )
-                if (actions != null) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp)
-                            .padding(top = 8.dp, bottom = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        content = actions,
+                        .padding(bottom = 24.dp),
+                ) {
+                    TrayHeader(
+                        title = title,
+                        subtitle = subtitle,
+                        leadingIcon = leadingIcon,
+                        leadingTint = leadingTint,
+                        trailing = trailing,
                     )
-                }
-            }
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .imePadding()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 24.dp),
-            ) {
-                TrayHeader(
-                    title = title,
-                    subtitle = subtitle,
-                    leadingIcon = leadingIcon,
-                    leadingTint = leadingTint,
-                    trailing = trailing,
-                )
-                Spacer(Modifier.height(16.dp))
-                content()
-                if (actions != null) {
-                    Spacer(Modifier.height(20.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                        verticalAlignment = Alignment.CenterVertically,
-                        content = actions,
-                    )
+                    Spacer(Modifier.height(16.dp))
+                    content()
+                    if (actions != null) {
+                        Spacer(Modifier.height(20.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                            verticalAlignment = Alignment.CenterVertically,
+                            content = actions,
+                        )
+                    }
                 }
             }
         }
@@ -188,46 +242,49 @@ fun NodeFsActionTray(
     title: String,
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
+    trayState: NodeFsTrayState = rememberNodeFsTrayState(),
     subtitle: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val sheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
-    ModalBottomSheet(
-        onDismissRequest = onDismissRequest,
-        sheetState = sheetState,
-        modifier = modifier,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+    val sheetState = trayState.sheetState
+    val hideThen = remember(trayState) {
+        { action: () -> Unit -> trayState.hideAndThen(action) }
+    }
+    CompositionLocalProvider(LocalTrayHideThen provides hideThen) {
+        ModalBottomSheet(
+            onDismissRequest = onDismissRequest,
+            sheetState = sheetState,
+            modifier = modifier,
         ) {
-            Column(modifier = Modifier.padding(horizontal = 4.dp)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.headlineSmall,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (!subtitle.isNullOrBlank()) {
-                    Spacer(Modifier.height(2.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 4.dp)) {
                     Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = title,
+                        style = MaterialTheme.typography.headlineSmall,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (!subtitle.isNullOrBlank()) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
+                Spacer(Modifier.height(2.dp))
+                content()
             }
-            Spacer(Modifier.height(2.dp))
-            content()
         }
     }
 }
@@ -255,8 +312,9 @@ fun TrayActionItem(
         destructive -> MaterialTheme.colorScheme.error
         else -> MaterialTheme.colorScheme.onSurface
     }
+    val hideThen = LocalTrayHideThen.current
     Surface(
-        onClick = onClick,
+        onClick = { hideThen?.invoke(onClick) ?: onClick() },
         enabled = enabled,
         shape = MaterialTheme.shapes.largeIncreased,
         color = container,

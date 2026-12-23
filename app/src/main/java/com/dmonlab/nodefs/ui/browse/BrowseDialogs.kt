@@ -64,6 +64,8 @@ import com.dmonlab.nodefs.data.LocalFileRepository
 import com.dmonlab.nodefs.data.model.FileEntry
 import com.dmonlab.nodefs.data.model.StorageRoot
 import com.dmonlab.nodefs.ui.components.NodeFsTray
+import com.dmonlab.nodefs.ui.components.rememberNodeFsTrayState
+import com.dmonlab.nodefs.ui.components.rememberTrayHideThen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -134,6 +136,7 @@ fun NewFileDialog(
     var template by remember { mutableStateOf(FileTemplates.all.first()) }
     var fileName by remember { mutableStateOf(template.defaultFileName) }
     var error by remember { mutableStateOf<String?>(null) }
+    val trayState = rememberNodeFsTrayState()
     fun submit() {
         val resolved = FileTemplates.resolveName(fileName, template)
         val message = when {
@@ -142,11 +145,17 @@ fun NewFileDialog(
             resolved == "." || resolved == ".." -> "That name isn't allowed."
             else -> null
         }
-        if (message != null) error = message else onConfirm(resolved, template.id)
+        if (message != null) {
+            error = message
+        } else {
+            val templateId = template.id
+            trayState.hideAndThen { onConfirm(resolved, templateId) }
+        }
     }
     NodeFsTray(
         title = "New file",
         subtitle = "Start from a template, then name the file.",
+        trayState = trayState,
         onDismissRequest = onDismiss,
         actions = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
@@ -342,9 +351,10 @@ fun ConfirmDialog(
         leadingIcon = if (destructive) R.drawable.ic_delete else null,
         leadingTint = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
         actions = {
+            val runAfterHide = rememberTrayHideThen()
             TextButton(onClick = onDismiss) { Text("Cancel") }
             Button(
-                onClick = onConfirm,
+                onClick = { runAfterHide(onConfirm) },
                 colors = if (destructive) {
                     ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
