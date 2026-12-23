@@ -8,15 +8,20 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -30,6 +35,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,7 +47,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
@@ -57,6 +64,7 @@ import com.dmonlab.nodefs.ui.browse.ConfirmDialog
 import com.dmonlab.nodefs.ui.components.BackIconButton
 import com.dmonlab.nodefs.ui.components.EmptyState
 import com.dmonlab.nodefs.ui.components.NodeFsActionTray
+import com.dmonlab.nodefs.ui.components.NodeFsLoadingIndicator
 import com.dmonlab.nodefs.ui.components.TrayActionItem
 
 /**
@@ -72,7 +80,8 @@ fun EditorScreen(
     onMessage: (String) -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val context = LocalContext.current
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val layoutDirection = LocalLayoutDirection.current
     var confirmDiscard by remember { mutableStateOf(false) }
     var showFind by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
@@ -129,33 +138,32 @@ fun EditorScreen(
     }
 
     Scaffold(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             TopAppBar(
-                title = {
-                    Column {
-                        Text(state.fileName, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            text = buildString {
-                                when {
-                                    state.loading -> append("Opening…")
-                                    state.saving -> append("Saving…")
-                                    state.dirty -> append("Unsaved changes")
-                                    state.loadError != null -> append("Read-only")
-                                    else -> append("Saved")
-                                }
-                                if (!state.loading && state.loadError == null) {
-                                    append(" · ").append(state.lineCount).append(if (state.lineCount == 1) " line" else " lines")
-                                    append(" · ").append(state.charCount).append(if (state.charCount == 1) " char" else " chars")
-                                    append(" · ").append(state.lineEnding.label)
-                                }
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (state.dirty) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                title = { Text(state.fileName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                subtitle = {
+                    Text(
+                        text = buildString {
+                            when {
+                                state.loading -> append("Opening…")
+                                state.saving -> append("Saving…")
+                                state.dirty -> append("Unsaved changes")
+                                state.loadError != null -> append("Read-only")
+                                else -> append("Saved")
+                            }
+                            if (!state.loading && state.loadError == null) {
+                                append(" · ").append(state.lineCount).append(if (state.lineCount == 1) " line" else " lines")
+                                append(" · ").append(state.charCount).append(if (state.charCount == 1) " char" else " chars")
+                                append(" · ").append(state.lineEnding.label)
+                            }
+                        },
+                        color = if (state.dirty) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 },
                 navigationIcon = { BackIconButton(onClick = attemptBack) },
                 actions = {
@@ -180,14 +188,19 @@ fun EditorScreen(
                         Icon(painter = painterResource(R.drawable.ic_more_vert), contentDescription = stringResource(R.string.action_more_actions))
                     }
                 },
+                scrollBehavior = scrollBehavior,
             )
         },
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = padding.calculateTopPadding())
-                .imePadding()
+                .padding(
+                    start = padding.calculateStartPadding(layoutDirection),
+                    end = padding.calculateEndPadding(layoutDirection),
+                    top = padding.calculateTopPadding(),
+                )
+                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
                 .background(MaterialTheme.colorScheme.surface),
         ) {
             if (showFind && state.loadError == null) {
@@ -208,9 +221,7 @@ fun EditorScreen(
             }
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 when {
-                    state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
-                    }
+                    state.loading -> NodeFsLoadingIndicator()
 
                     state.loadError != null -> EmptyState(
                         icon = R.drawable.ic_file,
@@ -347,7 +358,7 @@ private fun FindReplaceBar(
     onClose: () -> Unit,
 ) {
     Surface(
-        shape = RoundedCornerShape(24.dp),
+        shape = MaterialTheme.shapes.largeIncreased,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier
             .fillMaxWidth()
@@ -366,7 +377,7 @@ private fun FindReplaceBar(
                     onValueChange = onFindQuery,
                     label = { Text("Find") },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.weight(1f),
                 )
                 IconButton(onClick = onClose) {
@@ -410,7 +421,7 @@ private fun FindReplaceBar(
                     onValueChange = onReplaceQuery,
                     label = { Text("Replace") },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.weight(1f),
                 )
                 TextButton(onClick = onReplace, enabled = state.matches.isNotEmpty()) { Text("Replace") }

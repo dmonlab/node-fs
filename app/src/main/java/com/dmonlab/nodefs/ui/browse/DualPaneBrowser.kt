@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +33,7 @@ import com.dmonlab.nodefs.R
 import com.dmonlab.nodefs.data.LocalFileRepository
 import com.dmonlab.nodefs.data.model.FileEntry
 import com.dmonlab.nodefs.ui.components.NodeFsIconTile
+import com.dmonlab.nodefs.ui.components.NodeFsLoadingIndicator
 import com.dmonlab.nodefs.ui.components.fileIconRes
 import com.dmonlab.nodefs.ui.components.kindTint
 import kotlinx.coroutines.Dispatchers
@@ -105,7 +104,7 @@ fun DualPaneBrowser(
             }
         }
         when {
-            loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            loading -> NodeFsLoadingIndicator()
             error != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(error.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
@@ -120,7 +119,7 @@ fun DualPaneBrowser(
                 items(entries, key = { it.path }) { entry ->
                     Surface(
                         onClick = { if (entry.isDirectory) path = entry.path else onOpenFile(entry) },
-                        shape = RoundedCornerShape(16.dp),
+                        shape = MaterialTheme.shapes.large,
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -133,7 +132,7 @@ fun DualPaneBrowser(
                                 tint = kindTint(entry.kind),
                                 size = 34.dp,
                                 iconSize = 18.dp,
-                                shape = RoundedCornerShape(11.dp),
+                                shape = MaterialTheme.shapes.medium,
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(

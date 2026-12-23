@@ -1,11 +1,12 @@
 package com.dmonlab.nodefs.ui.browse
 
 import android.Manifest
-import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -17,6 +18,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,15 +37,16 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButtonMenu
+import androidx.compose.material3.FloatingActionButtonMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -54,9 +58,12 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ToggleFloatingActionButton
+import androidx.compose.material3.ToggleFloatingActionButtonDefaults.animateIcon
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.VerticalDivider
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -69,17 +76,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -90,7 +99,6 @@ import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
 import com.dmonlab.nodefs.AppContainer
 import com.dmonlab.nodefs.R
-import com.dmonlab.nodefs.data.ArchiveFormat
 import com.dmonlab.nodefs.data.FileCipher
 import com.dmonlab.nodefs.data.FileClassifier
 import com.dmonlab.nodefs.data.FileFormats
@@ -105,7 +113,6 @@ import com.dmonlab.nodefs.data.model.FileFilter
 import com.dmonlab.nodefs.data.model.FileKind
 import com.dmonlab.nodefs.data.model.OperationType
 import com.dmonlab.nodefs.data.model.QuickCategory
-import com.dmonlab.nodefs.data.model.RecentLocation
 import com.dmonlab.nodefs.data.model.RefreshControls
 import com.dmonlab.nodefs.data.model.SortDirection
 import com.dmonlab.nodefs.data.model.SortField
@@ -116,6 +123,8 @@ import com.dmonlab.nodefs.ui.components.BackIconButton
 import com.dmonlab.nodefs.ui.components.EmptyState
 import com.dmonlab.nodefs.ui.components.NodeFsActionTray
 import com.dmonlab.nodefs.ui.components.NodeFsIconTile
+import com.dmonlab.nodefs.ui.components.NodeFsLoadingIndicator
+import com.dmonlab.nodefs.ui.components.NodeFsPullToRefreshBox
 import com.dmonlab.nodefs.ui.components.NodeFsSearchBar
 import com.dmonlab.nodefs.ui.components.NodeFsTray
 import com.dmonlab.nodefs.ui.components.PropertiesSheet
@@ -224,7 +233,6 @@ fun BrowseScreen(
     var pendingDelete by remember { mutableStateOf<List<FileEntry>?>(null) }
     var pendingTrashDelete by remember { mutableStateOf<TrashItem?>(null) }
     var confirmEmptyTrash by remember { mutableStateOf(false) }
-    var showNewSheet by remember { mutableStateOf(false) }
     var showCreateFolder by remember { mutableStateOf(false) }
     var showCreateFile by remember { mutableStateOf(false) }
 
@@ -250,7 +258,20 @@ fun BrowseScreen(
         ?: state.roots.firstOrNull()?.path
         ?: "/"
 
-    Column(
+    val tabsBar: (@Composable () -> Unit)? = if (state.tabs.size > 1) {
+        {
+            BrowseTabs(
+                state = state,
+                onSelect = viewModel::selectTab,
+                onNewTab = viewModel::newTab,
+                onCloseTab = viewModel::closeTab,
+            )
+        }
+    } else {
+        null
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer {
@@ -261,64 +282,60 @@ fun BrowseScreen(
                 alpha = 1f - 0.25f * backProgress
             },
     ) {
-        if (state.tabs.size > 1) {
-            BrowseTabs(
+        when (val place = state.currentPlace) {
+            BrowsePlace.Home -> HomeContent(
                 state = state,
-                onSelect = viewModel::selectTab,
+                onOpenRoot = { root -> viewModel.openDirectory(root.path) },
+                onOpenCategory = viewModel::openCategory,
+                onOpenSettings = onOpenSettings,
+                isRefreshing = state.refreshing,
+                onRefresh = viewModel::refresh,
+                onRequestAccess = requestAccess,
+                onOpenPinned = onOpenPinned,
+                onOpenBookmark = onOpenBookmark,
+                onOpenRemote = onOpenRemote,
+                onDismissHero = viewModel::dismissHero,
                 onNewTab = viewModel::newTab,
-                onCloseTab = viewModel::closeTab,
+                onOpenRecent = viewModel::openRecent,
+                onClearRecent = viewModel::clearRecentLocations,
+                tabsBar = tabsBar,
             )
-        }
-        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-            when (val place = state.currentPlace) {
-                BrowsePlace.Home -> HomeContent(
-                    state = state,
-                    onOpenRoot = { root -> viewModel.openDirectory(root.path) },
-                    onOpenCategory = viewModel::openCategory,
-                    onOpenSettings = onOpenSettings,
-                    isRefreshing = state.refreshing,
-                    onRefresh = viewModel::refresh,
-                    onRequestAccess = requestAccess,
-                    onOpenPinned = onOpenPinned,
-                    onOpenBookmark = onOpenBookmark,
-                    onOpenRemote = onOpenRemote,
-                    onDismissHero = viewModel::dismissHero,
-                    onNewTab = viewModel::newTab,
-                    onOpenRecent = viewModel::openRecent,
-                    onClearRecent = viewModel::clearRecentLocations,
-                )
 
-                is BrowsePlace.Category -> {
-                    if (place.category == QuickCategory.TRASH) {
-                        TrashContent(
-                            state = state,
-                            isRefreshing = state.refreshing,
-                            onRefresh = viewModel::refresh,
-                            onBack = viewModel::navigateUp,
-                            onRestore = viewModel::restoreTrash,
-                            onDeleteForever = { pendingTrashDelete = it },
-                            onEmptyTrash = { confirmEmptyTrash = true },
-                            onPreview = { onOpenViewer(it.trashPath, true) },
-                        )
-                    } else {
-                        BrowserContent(
-                            state = state,
-                            viewModel = viewModel,
-                            handlers = handlers,
-                            onShowNewSheet = { showNewSheet = true },
-                            localRepository = container.localRepository,
-                        )
-                    }
+            is BrowsePlace.Category -> {
+                if (place.category == QuickCategory.TRASH) {
+                    TrashContent(
+                        state = state,
+                        isRefreshing = state.refreshing,
+                        onRefresh = viewModel::refresh,
+                        onBack = viewModel::navigateUp,
+                        onRestore = viewModel::restoreTrash,
+                        onDeleteForever = { pendingTrashDelete = it },
+                        onEmptyTrash = { confirmEmptyTrash = true },
+                        onPreview = { onOpenViewer(it.trashPath, true) },
+                        tabsBar = tabsBar,
+                    )
+                } else {
+                    BrowserContent(
+                        state = state,
+                        viewModel = viewModel,
+                        handlers = handlers,
+                        onCreateFolder = { showCreateFolder = true },
+                        onCreateFile = { showCreateFile = true },
+                        localRepository = container.localRepository,
+                        tabsBar = tabsBar,
+                    )
                 }
-
-                is BrowsePlace.Directory -> BrowserContent(
-                    state = state,
-                    viewModel = viewModel,
-                    handlers = handlers,
-                    onShowNewSheet = { showNewSheet = true },
-                    localRepository = container.localRepository,
-                )
             }
+
+            is BrowsePlace.Directory -> BrowserContent(
+                state = state,
+                viewModel = viewModel,
+                handlers = handlers,
+                onCreateFolder = { showCreateFolder = true },
+                onCreateFile = { showCreateFile = true },
+                localRepository = container.localRepository,
+                tabsBar = tabsBar,
+            )
         }
     }
 
@@ -480,67 +497,6 @@ fun BrowseScreen(
             onDismiss = { showCreateFile = false },
         )
     }
-
-    if (showNewSheet) {
-        NodeFsTray(
-            title = "Create new",
-            subtitle = "Created in ${state.currentTitle}.",
-            onDismissRequest = { showNewSheet = false },
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                NewOptionCard(
-                    icon = R.drawable.ic_create_new_folder,
-                    title = "New folder",
-                    subtitle = "An empty folder in this location",
-                    onClick = {
-                        showNewSheet = false
-                        showCreateFolder = true
-                    },
-                )
-                NewOptionCard(
-                    icon = R.drawable.ic_note_add,
-                    title = "New file",
-                    subtitle = "Blank file, Markdown note, source code or template",
-                    onClick = {
-                        showNewSheet = false
-                        showCreateFile = true
-                    },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun NewOptionCard(
-    @DrawableRes icon: Int,
-    title: String,
-    subtitle: String,
-    onClick: () -> Unit,
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            NodeFsIconTile(icon = icon, tint = MaterialTheme.colorScheme.primary, size = 48.dp, iconSize = 26.dp, shape = RoundedCornerShape(16.dp))
-            Spacer(Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Icon(
-                painter = painterResource(R.drawable.ic_chevron_right),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
 }
 
 @Composable
@@ -550,6 +506,7 @@ private fun BrowseTabs(
     onNewTab: () -> Unit,
     onCloseTab: (Long) -> Unit,
 ) {
+    val scheme = MaterialTheme.colorScheme
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -560,37 +517,51 @@ private fun BrowseTabs(
     ) {
         state.tabs.forEach { tab ->
             val active = tab.id == state.activeTabId
-            FilterChip(
-                selected = active,
-                onClick = { onSelect(tab.id) },
-                label = {
-                    Text(
-                        text = tabTitle(tab, state),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                leadingIcon = if (active) {
-                    { Icon(painter = painterResource(R.drawable.ic_folder), contentDescription = null, modifier = Modifier.size(16.dp)) }
-                } else {
-                    null
-                },
-                trailingIcon = if (state.tabs.size > 1) {
-                    {
-                        IconButton(onClick = { onCloseTab(tab.id) }, modifier = Modifier.size(22.dp)) {
+            val containerColor = if (active) scheme.secondaryContainer else scheme.surfaceContainerHigh
+            val contentColor = if (active) scheme.onSecondaryContainer else scheme.onSurfaceVariant
+            Surface(
+                shape = MaterialTheme.shapes.large,
+                color = containerColor,
+                contentColor = contentColor,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .clickable { onSelect(tab.id) }
+                            .padding(start = 12.dp, end = if (state.tabs.size > 1) 4.dp else 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (active) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_folder),
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text(
+                            text = tabTitle(tab, state),
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (state.tabs.size > 1) {
+                        IconButton(onClick = { onCloseTab(tab.id) }) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_close),
-                                contentDescription = "Close tab",
-                                modifier = Modifier.size(14.dp),
+                                contentDescription = "Close tab ${tabTitle(tab, state)}",
+                                modifier = Modifier.size(16.dp),
                             )
                         }
                     }
-                } else {
-                    null
-                },
-            )
+                }
+            }
         }
-        IconButton(onClick = onNewTab, modifier = Modifier.size(36.dp)) {
+        IconButton(onClick = onNewTab) {
             Icon(painter = painterResource(R.drawable.ic_add), contentDescription = "New tab")
         }
     }
@@ -605,53 +576,115 @@ private fun tabTitle(tab: BrowseTab, state: BrowseUiState): String {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun BrowserContent(
     state: BrowseUiState,
     viewModel: BrowseViewModel,
     handlers: FileActionHandlers,
-    onShowNewSheet: () -> Unit,
+    onCreateFolder: () -> Unit,
+    onCreateFile: () -> Unit,
     localRepository: LocalFileRepository,
+    tabsBar: (@Composable () -> Unit)? = null,
 ) {
     val canCreate = state.currentPlace is BrowsePlace.Directory
     var showSearch by rememberSaveable { mutableStateOf(false) }
+    var fabMenuExpanded by rememberSaveable { mutableStateOf(false) }
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val layoutDirection = LocalLayoutDirection.current
     val configuration = LocalConfiguration.current
     val dualPane = configuration.screenWidthDp >= 720 && state.currentPlace is BrowsePlace.Directory && !state.isSelectionMode
+
+    BackHandler(enabled = fabMenuExpanded) { fabMenuExpanded = false }
+
     Scaffold(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            if (state.isSelectionMode) {
-                SelectionTopBar(
-                    count = state.selectedPaths.size,
-                    onClose = viewModel::clearSelection,
-                    onSelectAll = viewModel::selectAllVisible,
-                    onInvert = viewModel::invertSelection,
-                )
-            } else {
-                BrowserTopBar(
-                    state = state,
-                    viewModel = viewModel,
-                    onNewFolder = { onShowNewSheet() },
-                    onNewFile = { onShowNewSheet() },
-                    onSearch = { showSearch = true },
-                )
+            Column {
+                if (state.isSelectionMode) {
+                    SelectionTopBar(
+                        count = state.selectedPaths.size,
+                        onClose = viewModel::clearSelection,
+                        onSelectAll = viewModel::selectAllVisible,
+                        onInvert = viewModel::invertSelection,
+                        scrollBehavior = scrollBehavior,
+                    )
+                } else {
+                    BrowserTopBar(
+                        state = state,
+                        viewModel = viewModel,
+                        onNewFolder = onCreateFolder,
+                        onNewFile = onCreateFile,
+                        onSearch = { showSearch = true },
+                        scrollBehavior = scrollBehavior,
+                    )
+                }
+                tabsBar?.invoke()
             }
         },
         floatingActionButton = {
             if (canCreate && !state.isSelectionMode) {
-                ExtendedFloatingActionButton(
-                    onClick = onShowNewSheet,
-                    icon = { Icon(painter = painterResource(R.drawable.ic_add), contentDescription = null) },
-                    text = { Text("New") },
-                )
+                FloatingActionButtonMenu(
+                    expanded = fabMenuExpanded,
+                    button = {
+                        ToggleFloatingActionButton(
+                            checked = fabMenuExpanded,
+                            onCheckedChange = { fabMenuExpanded = it },
+                            modifier = Modifier.semantics {
+                                stateDescription = if (fabMenuExpanded) "Expanded" else "Collapsed"
+                            },
+                        ) {
+                            Icon(
+                                painter = painterResource(
+                                    if (checkedProgress > 0.5f) R.drawable.ic_close else R.drawable.ic_add,
+                                ),
+                                contentDescription = if (fabMenuExpanded) "Close create menu" else "Create new",
+                                modifier = Modifier.animateIcon({ checkedProgress }),
+                            )
+                        }
+                    },
+                ) {
+                    FloatingActionButtonMenuItem(
+                        onClick = {
+                            fabMenuExpanded = false
+                            onCreateFolder()
+                        },
+                        icon = {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_create_new_folder),
+                                contentDescription = null,
+                            )
+                        },
+                        text = { Text(stringResource(R.string.action_new_folder)) },
+                    )
+                    FloatingActionButtonMenuItem(
+                        onClick = {
+                            fabMenuExpanded = false
+                            onCreateFile()
+                        },
+                        icon = {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_note_add),
+                                contentDescription = null,
+                            )
+                        },
+                        text = { Text(stringResource(R.string.action_new_file)) },
+                    )
+                }
             }
         },
     ) { padding ->
+        val bottomInset = if (state.isSelectionMode) 0.dp else padding.calculateBottomPadding()
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = padding.calculateTopPadding()),
+                .padding(
+                    start = padding.calculateStartPadding(layoutDirection),
+                    end = padding.calculateEndPadding(layoutDirection),
+                    top = padding.calculateTopPadding(),
+                ),
         ) {
             if (showSearch || state.searchActive) {
                 NodeFsSearchBar(
@@ -695,6 +728,7 @@ private fun BrowserContent(
                         state = state,
                         viewModel = viewModel,
                         handlers = handlers,
+                        bottomInset = bottomInset,
                         modifier = Modifier.weight(1f),
                     )
                     VerticalDivider(modifier = Modifier.fillMaxHeight())
@@ -711,6 +745,7 @@ private fun BrowserContent(
                     state = state,
                     viewModel = viewModel,
                     handlers = handlers,
+                    bottomInset = bottomInset,
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),
@@ -732,9 +767,10 @@ private fun BrowserListPane(
     state: BrowseUiState,
     viewModel: BrowseViewModel,
     handlers: FileActionHandlers,
+    bottomInset: Dp,
     modifier: Modifier = Modifier,
 ) {
-    PullToRefreshBox(
+    NodeFsPullToRefreshBox(
         isRefreshing = state.refreshing,
         onRefresh = viewModel::refresh,
         enabled = state.refreshControls != RefreshControls.BUTTON_ONLY,
@@ -744,9 +780,7 @@ private fun BrowserListPane(
             modifier = Modifier.fillMaxSize(),
         ) {
             when {
-                state.loading && state.entries.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
-                }
+                state.loading && state.entries.isEmpty() -> NodeFsLoadingIndicator()
 
                 state.error != null && state.entries.isEmpty() -> Box(
                     modifier = Modifier
@@ -811,6 +845,7 @@ private fun BrowserListPane(
                     state = state,
                     viewModel = viewModel,
                     handlers = handlers,
+                    bottomInset = bottomInset,
                     modifier = Modifier.fillMaxSize(),
                 )
 
@@ -818,6 +853,7 @@ private fun BrowserListPane(
                     state = state,
                     viewModel = viewModel,
                     handlers = handlers,
+                    bottomInset = bottomInset,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -862,6 +898,7 @@ private fun BrowserTopBar(
     onNewFolder: () -> Unit,
     onNewFile: () -> Unit,
     onSearch: () -> Unit,
+    scrollBehavior: TopAppBarScrollBehavior,
 ) {
     var sortExpanded by remember { mutableStateOf(false) }
     var moreExpanded by remember { mutableStateOf(false) }
@@ -874,47 +911,65 @@ private fun BrowserTopBar(
         pathInput = currentDirectory.orEmpty()
         editingPath = true
     }
-    TopAppBar(
-        title = {
-            Column(
-                modifier = if (currentDirectory != null) {
-                    Modifier.clickable(onClick = openPathEditor)
-                } else {
-                    Modifier
-                },
-            ) {
+    val titleModifier = if (currentDirectory != null) Modifier.clickable(onClick = openPathEditor) else Modifier
+    val subtitle = state.currentSubtitle
+    if (subtitle != null) {
+        TopAppBar(
+            title = {
                 Text(
                     text = state.currentTitle,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = titleModifier,
                 )
-                state.currentSubtitle?.let { subtitle ->
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+            },
+            subtitle = {
+                Text(
+                    text = subtitle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = titleModifier,
+                )
+            },
+            navigationIcon = { BackIconButton(onClick = viewModel::navigateUp) },
+            actions = {
+                IconButton(onClick = onSearch, enabled = state.currentDirectoryPath != null) {
+                    Icon(painter = painterResource(R.drawable.ic_search), contentDescription = "Search")
                 }
-            }
-        },
-        navigationIcon = { BackIconButton(onClick = viewModel::navigateUp) },
-        actions = {
-            IconButton(onClick = viewModel::navigateUp, enabled = state.canGoUp) {
-                Icon(painter = painterResource(R.drawable.ic_arrow_upward), contentDescription = stringResource(R.string.action_up_one_level))
-            }
-            IconButton(onClick = onSearch, enabled = state.currentDirectoryPath != null) {
-                Icon(painter = painterResource(R.drawable.ic_search), contentDescription = "Search")
-            }
-            IconButton(onClick = { sortExpanded = true }) {
-                Icon(painter = painterResource(R.drawable.ic_sort), contentDescription = "Sort")
-            }
-            IconButton(onClick = { moreExpanded = true }) {
-                Icon(painter = painterResource(R.drawable.ic_more_vert), contentDescription = stringResource(R.string.action_more_actions))
-            }
-        },
-    )
+                IconButton(onClick = { sortExpanded = true }) {
+                    Icon(painter = painterResource(R.drawable.ic_sort), contentDescription = "Sort")
+                }
+                IconButton(onClick = { moreExpanded = true }) {
+                    Icon(painter = painterResource(R.drawable.ic_more_vert), contentDescription = stringResource(R.string.action_more_actions))
+                }
+            },
+            scrollBehavior = scrollBehavior,
+        )
+    } else {
+        TopAppBar(
+            title = {
+                Text(
+                    text = state.currentTitle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = titleModifier,
+                )
+            },
+            navigationIcon = { BackIconButton(onClick = viewModel::navigateUp) },
+            actions = {
+                IconButton(onClick = onSearch, enabled = state.currentDirectoryPath != null) {
+                    Icon(painter = painterResource(R.drawable.ic_search), contentDescription = "Search")
+                }
+                IconButton(onClick = { sortExpanded = true }) {
+                    Icon(painter = painterResource(R.drawable.ic_sort), contentDescription = "Sort")
+                }
+                IconButton(onClick = { moreExpanded = true }) {
+                    Icon(painter = painterResource(R.drawable.ic_more_vert), contentDescription = stringResource(R.string.action_more_actions))
+                }
+            },
+            scrollBehavior = scrollBehavior,
+        )
+    }
 
     if (sortExpanded) {
         SortMenu(
@@ -1087,7 +1142,13 @@ private fun SortMenu(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SelectionTopBar(count: Int, onClose: () -> Unit, onSelectAll: () -> Unit, onInvert: () -> Unit) {
+private fun SelectionTopBar(
+    count: Int,
+    onClose: () -> Unit,
+    onSelectAll: () -> Unit,
+    onInvert: () -> Unit,
+    scrollBehavior: TopAppBarScrollBehavior,
+) {
     TopAppBar(
         title = { Text("$count selected") },
         navigationIcon = {
@@ -1099,6 +1160,7 @@ private fun SelectionTopBar(count: Int, onClose: () -> Unit, onSelectAll: () -> 
             TextButton(onClick = onInvert) { Text("Invert") }
             TextButton(onClick = onSelectAll) { Text(stringResource(R.string.action_select_all)) }
         },
+        scrollBehavior = scrollBehavior,
     )
 }
 
@@ -1128,11 +1190,12 @@ private fun FileListView(
     state: BrowseUiState,
     viewModel: BrowseViewModel,
     handlers: FileActionHandlers,
+    bottomInset: Dp,
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
         modifier = modifier,
-        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 110.dp),
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 110.dp + bottomInset),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         items(state.visibleEntries, key = { it.key }) { entry ->
@@ -1173,7 +1236,7 @@ private fun FileRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(MaterialTheme.shapes.large)
             .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 10.dp, vertical = 9.dp),
@@ -1184,7 +1247,7 @@ private fun FileRow(
             tint = kindTint(entry.kind),
             size = 46.dp,
             iconSize = 25.dp,
-            shape = RoundedCornerShape(15.dp),
+            shape = MaterialTheme.shapes.large,
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -1253,12 +1316,13 @@ private fun FileGridView(
     state: BrowseUiState,
     viewModel: BrowseViewModel,
     handlers: FileActionHandlers,
+    bottomInset: Dp,
     modifier: Modifier = Modifier,
 ) {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = 148.dp),
         modifier = modifier,
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 110.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 110.dp + bottomInset),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -1298,12 +1362,12 @@ private fun FileGridCard(
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
     Surface(
-        shape = RoundedCornerShape(24.dp),
+        shape = MaterialTheme.shapes.largeIncreased,
         color = if (selected) scheme.secondaryContainer else scheme.surfaceContainerLow,
         tonalElevation = if (selected) 0.dp else 1.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
+            .clip(MaterialTheme.shapes.largeIncreased)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
         Column {
@@ -1327,7 +1391,7 @@ private fun FileGridCard(
                                     tint = kindTint(FileKind.IMAGE),
                                     size = 48.dp,
                                     iconSize = 26.dp,
-                                    shape = RoundedCornerShape(16.dp),
+                                    shape = MaterialTheme.shapes.large,
                                 )
                             }
                         },
@@ -1338,7 +1402,7 @@ private fun FileGridCard(
                                     tint = kindTint(entry.kind),
                                     size = 48.dp,
                                     iconSize = 26.dp,
-                                    shape = RoundedCornerShape(16.dp),
+                                    shape = MaterialTheme.shapes.large,
                                 )
                             }
                         },
@@ -1349,7 +1413,7 @@ private fun FileGridCard(
                         tint = kindTint(entry.kind),
                         size = 54.dp,
                         iconSize = 29.dp,
-                        shape = RoundedCornerShape(18.dp),
+                        shape = MaterialTheme.shapes.large,
                         contentDescription = FileClassifier.formatLabel(entry),
                     )
                 }
@@ -1372,31 +1436,40 @@ private fun FileGridCard(
                 }
 
                 if (selectionMode) {
-                    Checkbox(
-                        checked = selected,
-                        onCheckedChange = { onToggle() },
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(2.dp),
-                    )
+                    Box(
+                        modifier = Modifier.align(Alignment.TopEnd),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .background(scheme.surfaceContainerLowest.copy(alpha = 0.88f), CircleShape),
+                        )
+                        Checkbox(
+                            checked = selected,
+                            onCheckedChange = { onToggle() },
+                        )
+                    }
                 } else {
                     Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(4.dp),
+                        modifier = Modifier.align(Alignment.TopEnd),
                     ) {
                         IconButton(
                             onClick = { menuExpanded = true },
-                            modifier = Modifier
-                                .size(34.dp)
-                                .background(scheme.surfaceContainerLowest.copy(alpha = 0.88f), CircleShape),
                         ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_more_vert),
-                                contentDescription = stringResource(R.string.cd_actions_for, entry.name),
-                                tint = scheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp),
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .background(scheme.surfaceContainerLowest.copy(alpha = 0.88f), CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_more_vert),
+                                    contentDescription = stringResource(R.string.cd_actions_for, entry.name),
+                                    tint = scheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                         }
                         FileActionsMenu(
                             expanded = menuExpanded,
@@ -1568,15 +1641,14 @@ private fun SelectionActionBar(
 ) {
     val single = selected.singleOrNull()
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding(),
+        modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         tonalElevation = 4.dp,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1634,45 +1706,55 @@ private fun TrashContent(
     onDeleteForever: (TrashItem) -> Unit,
     onEmptyTrash: () -> Unit,
     onPreview: (TrashItem) -> Unit,
+    tabsBar: (@Composable () -> Unit)? = null,
 ) {
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val layoutDirection = LocalLayoutDirection.current
     Scaffold(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("Trash")
+            Column {
+                TopAppBar(
+                    title = { Text(stringResource(R.string.title_trash)) },
+                    subtitle = {
                         Text(
-                            text = "Kept for 30 days, then permanently removed",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = stringResource(R.string.tag_kept_for_30_days),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                    }
-                },
-                navigationIcon = { BackIconButton(onClick = onBack) },
-                actions = {
-                    if (state.trashItems.isNotEmpty()) {
-                        TextButton(onClick = onEmptyTrash) { Text("Empty") }
-                    }
-                },
-            )
+                    },
+                    navigationIcon = { BackIconButton(onClick = onBack) },
+                    actions = {
+                        if (state.trashItems.isNotEmpty()) {
+                            TextButton(onClick = onEmptyTrash) { Text("Empty") }
+                        }
+                    },
+                    scrollBehavior = scrollBehavior,
+                )
+                tabsBar?.invoke()
+            }
         },
     ) { padding ->
-        PullToRefreshBox(
+        NodeFsPullToRefreshBox(
             isRefreshing = isRefreshing,
             onRefresh = onRefresh,
             enabled = state.refreshControls != RefreshControls.BUTTON_ONLY,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = padding.calculateTopPadding()),
+                .padding(
+                    start = padding.calculateStartPadding(layoutDirection),
+                    end = padding.calculateEndPadding(layoutDirection),
+                    top = padding.calculateTopPadding(),
+                ),
         ) {
             if (state.trashItems.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .verticalScroll(rememberScrollState()),
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = padding.calculateBottomPadding()),
                     contentAlignment = Alignment.Center,
                 ) {
                     EmptyState(
@@ -1685,7 +1767,12 @@ private fun TrashContent(
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 8.dp,
+                        bottom = 28.dp + padding.calculateBottomPadding(),
+                    ),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(state.trashItems, key = { it.id }) { item ->
@@ -1712,9 +1799,10 @@ private fun TrashCard(
     onPreview: () -> Unit,
 ) {
     val kind = FileClassifier.kindFor(item.name, item.isDirectory)
+    val scheme = MaterialTheme.colorScheme
     Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = MaterialTheme.shapes.largeIncreased,
+        color = scheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -1724,7 +1812,7 @@ private fun TrashCard(
                     tint = kindTint(kind),
                     size = 46.dp,
                     iconSize = 25.dp,
-                    shape = RoundedCornerShape(15.dp),
+                    shape = MaterialTheme.shapes.large,
                 )
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -1732,14 +1820,14 @@ private fun TrashCard(
                     Text(
                         text = "From ${File(item.originalPath).parent ?: "original folder"}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = scheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = "${FileFormats.formatSize(item.sizeBytes)} · Deleted ${FileFormats.formatTimestamp(item.deletedAt, timestampFormat)}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = scheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -1749,7 +1837,7 @@ private fun TrashCard(
                         Icon(
                             painter = painterResource(R.drawable.ic_open_in_new),
                             contentDescription = stringResource(R.string.cd_preview_file, item.name),
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = scheme.primary,
                         )
                     }
                 }
@@ -1760,15 +1848,19 @@ private fun TrashCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                OutlinedButton(onClick = onRestore) {
-                    Icon(painter = painterResource(R.drawable.ic_restore), contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Restore")
-                }
-                FilledTonalButton(onClick = onDeleteForever) {
+                OutlinedButton(
+                    onClick = onDeleteForever,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = scheme.error),
+                    border = BorderStroke(1.dp, scheme.error.copy(alpha = 0.5f)),
+                ) {
                     Icon(painter = painterResource(R.drawable.ic_delete), contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Delete forever")
+                }
+                FilledTonalButton(onClick = onRestore) {
+                    Icon(painter = painterResource(R.drawable.ic_restore), contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Restore")
                 }
             }
         }

@@ -372,7 +372,7 @@ fun MarkdownText(markdown: String, modifier: Modifier = Modifier) {
                     }
 
                     is MarkdownBlock.Code -> Surface(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = MaterialTheme.shapes.large,
                         color = scheme.surfaceContainerHighest,
                         modifier = Modifier.fillMaxWidth(),
                     ) {

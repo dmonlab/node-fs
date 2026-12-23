@@ -18,26 +18,27 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -49,15 +50,16 @@ import com.dmonlab.nodefs.R
 import com.dmonlab.nodefs.data.FileFormats
 import com.dmonlab.nodefs.data.db.RemoteConnectionEntity
 import com.dmonlab.nodefs.data.model.Bookmark
-import com.dmonlab.nodefs.data.model.FileKind
 import com.dmonlab.nodefs.data.model.QuickCategory
 import com.dmonlab.nodefs.data.model.RecentLocation
 import com.dmonlab.nodefs.data.model.RefreshControls
 import com.dmonlab.nodefs.data.model.StorageRoot
 import com.dmonlab.nodefs.data.remote.RemoteType
 import com.dmonlab.nodefs.data.remote.remoteType
+import com.dmonlab.nodefs.ui.components.CenteredMaxWidthBox
 import com.dmonlab.nodefs.ui.components.NodeFsBrandMark
 import com.dmonlab.nodefs.ui.components.NodeFsIconTile
+import com.dmonlab.nodefs.ui.components.NodeFsPullToRefreshBox
 import com.dmonlab.nodefs.ui.components.SectionHeader
 import com.dmonlab.nodefs.ui.components.StatusPill
 import com.dmonlab.nodefs.ui.components.categoryIconRes
@@ -86,42 +88,48 @@ fun HomeContent(
     onNewTab: () -> Unit,
     onOpenRecent: (RecentLocation) -> Unit,
     onClearRecent: () -> Unit,
+    tabsBar: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val showRefreshButton = state.refreshControls != RefreshControls.PULL_ONLY
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val storageCards = buildList {
         state.roots.sortedByDescending { it.isPrimary }.forEach { add(HomeStorageCard.Local(it)) }
         state.storageConnections.forEach { add(HomeStorageCard.Remote(it)) }
     }
     Scaffold(
-        modifier = modifier,
+        modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            TopAppBar(
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        NodeFsBrandMark(size = 36.dp, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.app_name))
-                    }
-                },
-                actions = {
-                    IconButton(onClick = onNewTab) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_add),
-                            contentDescription = "New tab",
-                        )
-                    }
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_settings),
-                            contentDescription = stringResource(R.string.cd_settings),
-                        )
-                    }
-                },
-            )
+            Column {
+                TopAppBar(
+                    title = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            NodeFsBrandMark(size = 36.dp, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.app_name))
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = onNewTab) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_add),
+                                contentDescription = "New tab",
+                            )
+                        }
+                        IconButton(onClick = onOpenSettings) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_settings),
+                                contentDescription = stringResource(R.string.cd_settings),
+                            )
+                        }
+                    },
+                    scrollBehavior = scrollBehavior,
+                )
+                tabsBar?.invoke()
+            }
         },
     ) { padding ->
-        PullToRefreshBox(
+        NodeFsPullToRefreshBox(
             isRefreshing = isRefreshing,
             onRefresh = onRefresh,
             enabled = state.refreshControls != RefreshControls.BUTTON_ONLY,
@@ -129,11 +137,12 @@ fun HomeContent(
                 .fillMaxSize()
                 .padding(padding),
         ) {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
+            CenteredMaxWidthBox {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                 if (!state.heroDismissed) {
                     item(key = "hero") {
                         HeroCard(accessGranted = state.accessGranted, onDismiss = onDismissHero)
@@ -234,6 +243,7 @@ fun HomeContent(
                         modifier = Modifier.padding(top = 14.dp, start = 4.dp, end = 4.dp),
                     )
                 }
+                }
             }
         }
     }
@@ -242,11 +252,12 @@ fun HomeContent(
 @Composable
 private fun HeroCard(accessGranted: Boolean, onDismiss: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    val endTint = lerp(scheme.primaryContainer, scheme.secondaryContainer, 0.45f)
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(30.dp))
-            .background(Brush.linearGradient(listOf(scheme.primaryContainer, scheme.secondaryContainer, scheme.tertiaryContainer.copy(alpha = 0.72f)))),
+            .clip(MaterialTheme.shapes.extraLarge)
+            .background(Brush.linearGradient(listOf(scheme.primaryContainer, endTint))),
     ) {
         Column(modifier = Modifier.padding(22.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -254,9 +265,9 @@ private fun HeroCard(accessGranted: Boolean, onDismiss: () -> Unit) {
                 Spacer(Modifier.width(10.dp))
                 Text(
                     text = "NODE FS",
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.labelLargeEmphasized,
                     letterSpacing = 1.6.sp,
-                    color = scheme.onPrimaryContainer.copy(alpha = 0.82f),
+                    color = scheme.onPrimaryContainer.copy(alpha = 0.86f),
                     modifier = Modifier.weight(1f),
                 )
                 TextButton(
@@ -279,7 +290,7 @@ private fun HeroCard(accessGranted: Boolean, onDismiss: () -> Unit) {
             Spacer(Modifier.height(16.dp))
             Text(
                 text = stringResource(R.string.app_tagline),
-                style = MaterialTheme.typography.headlineMedium,
+                style = MaterialTheme.typography.headlineMediumEmphasized,
                 color = scheme.onPrimaryContainer,
             )
             Spacer(Modifier.height(6.dp))
@@ -301,7 +312,7 @@ private fun HeroCard(accessGranted: Boolean, onDismiss: () -> Unit) {
 @Composable
 private fun AccessBanner(onRequestAccess: () -> Unit) {
     Surface(
-        shape = RoundedCornerShape(24.dp),
+        shape = MaterialTheme.shapes.extraLarge,
         color = MaterialTheme.colorScheme.errorContainer,
         contentColor = MaterialTheme.colorScheme.onErrorContainer,
         modifier = Modifier.fillMaxWidth(),
@@ -336,7 +347,7 @@ private fun AccessBanner(onRequestAccess: () -> Unit) {
 @Composable
 private fun TonalInfoCard(title: String, body: String) {
     Surface(
-        shape = RoundedCornerShape(24.dp),
+        shape = MaterialTheme.shapes.extraLarge,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -352,7 +363,7 @@ private fun TonalInfoCard(title: String, body: String) {
 private fun StorageCard(root: StorageRoot, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(26.dp),
+        shape = MaterialTheme.shapes.extraLarge,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         tonalElevation = 1.dp,
         modifier = modifier.heightIn(min = 148.dp),
@@ -364,7 +375,7 @@ private fun StorageCard(root: StorageRoot, onClick: () -> Unit, modifier: Modifi
                     tint = MaterialTheme.colorScheme.primary,
                     size = 44.dp,
                     iconSize = 24.dp,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = MaterialTheme.shapes.medium,
                 )
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -413,7 +424,7 @@ private fun RemoteStorageCard(connection: RemoteConnectionEntity, onClick: () ->
     val scheme = MaterialTheme.colorScheme
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(26.dp),
+        shape = MaterialTheme.shapes.extraLarge,
         color = scheme.surfaceContainerLow,
         tonalElevation = 1.dp,
         modifier = modifier.heightIn(min = 148.dp),
@@ -425,7 +436,7 @@ private fun RemoteStorageCard(connection: RemoteConnectionEntity, onClick: () ->
                     tint = scheme.primary,
                     size = 44.dp,
                     iconSize = 24.dp,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = MaterialTheme.shapes.medium,
                 )
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -476,7 +487,7 @@ private fun RecentLocationCard(location: RecentLocation, onClick: () -> Unit) {
     }
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(22.dp),
+        shape = MaterialTheme.shapes.largeIncreased,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.width(188.dp),
     ) {
@@ -489,7 +500,7 @@ private fun RecentLocationCard(location: RecentLocation, onClick: () -> Unit) {
                 tint = MaterialTheme.colorScheme.primary,
                 size = 40.dp,
                 iconSize = 22.dp,
-                shape = RoundedCornerShape(13.dp),
+                shape = MaterialTheme.shapes.medium,
             )
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -562,9 +573,9 @@ private fun CategoryTile(
     val tint = categoryTint(category)
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(24.dp),
+        shape = MaterialTheme.shapes.largeIncreased,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = modifier.height(116.dp),
+        modifier = modifier.heightIn(min = 116.dp),
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
@@ -575,13 +586,13 @@ private fun CategoryTile(
                 tint = tint,
                 size = 40.dp,
                 iconSize = 22.dp,
-                shape = RoundedCornerShape(14.dp),
+                shape = MaterialTheme.shapes.medium,
             )
+            Spacer(Modifier.height(10.dp))
             Column {
                 Text(
                     text = category.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleSmallEmphasized,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -603,7 +614,7 @@ private fun PinnedPreviewCard(bookmark: Bookmark, onClick: () -> Unit) {
     val tint = if (bookmark.remoteId != null) MaterialTheme.colorScheme.primary else kindTint(bookmark.kind)
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(22.dp),
+        shape = MaterialTheme.shapes.largeIncreased,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.width(200.dp),
     ) {
@@ -616,7 +627,7 @@ private fun PinnedPreviewCard(bookmark: Bookmark, onClick: () -> Unit) {
                 tint = tint,
                 size = 40.dp,
                 iconSize = 22.dp,
-                shape = RoundedCornerShape(13.dp),
+                shape = MaterialTheme.shapes.medium,
             )
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {

@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,30 +26,32 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,21 +62,20 @@ import com.dmonlab.nodefs.AppContainer
 import com.dmonlab.nodefs.R
 import com.dmonlab.nodefs.data.ArchiveEntryInfo
 import com.dmonlab.nodefs.data.ArchiveFormat
-import com.dmonlab.nodefs.data.model.TimestampFormat
 import com.dmonlab.nodefs.data.FileClassifier
 import com.dmonlab.nodefs.data.FileFormats
 import com.dmonlab.nodefs.data.FileOps
-import com.dmonlab.nodefs.data.model.ApkSignatureInfo
+import com.dmonlab.nodefs.data.model.TimestampFormat
 import com.dmonlab.nodefs.ui.browse.ConfirmDialog
-import com.dmonlab.nodefs.ui.browse.TextInputDialog
-import com.dmonlab.nodefs.ui.components.NodeFsActionTray
-import com.dmonlab.nodefs.ui.components.NodeFsTray
-import com.dmonlab.nodefs.ui.components.TrayActionItem
 import com.dmonlab.nodefs.ui.browse.FolderPickerSheet
 import com.dmonlab.nodefs.ui.browse.PasswordInputDialog
+import com.dmonlab.nodefs.ui.browse.TextInputDialog
 import com.dmonlab.nodefs.ui.components.BackIconButton
 import com.dmonlab.nodefs.ui.components.EmptyState
+import com.dmonlab.nodefs.ui.components.NodeFsActionTray
 import com.dmonlab.nodefs.ui.components.NodeFsIconTile
+import com.dmonlab.nodefs.ui.components.NodeFsLoadingIndicator
+import com.dmonlab.nodefs.ui.components.TrayActionItem
 import com.dmonlab.nodefs.ui.components.fileIconRes
 import com.dmonlab.nodefs.ui.components.kindTint
 import java.io.File
@@ -126,32 +129,39 @@ fun ArchiveBrowserScreen(
         if (downloads.exists()) downloads.absolutePath else container.localRepository.storageRoots().firstOrNull()?.path ?: "/"
     }
 
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val layoutDirection = LocalLayoutDirection.current
+
     Scaffold(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             TopAppBar(
-                title = {
-                    Column {
-                        Text(state.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            text = "${archiveFormat?.label ?: if (state.apkInfo != null) "APK" else "Archive"} · ${state.listing?.entries?.size ?: 0} file${if (state.listing?.entries?.size == 1) "" else "s"}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                        )
-                    }
+                title = { Text(state.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                subtitle = {
+                    Text(
+                        text = "${archiveFormat?.label ?: if (state.apkInfo != null) "APK" else "Archive"} · ${state.listing?.entries?.size ?: 0} file${if (state.listing?.entries?.size == 1) "" else "s"}",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 },
                 navigationIcon = { BackIconButton(onClick = onBack) },
+                scrollBehavior = scrollBehavior,
             )
         },
     ) { padding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = padding.calculateTopPadding()),
+                .padding(
+                    start = padding.calculateStartPadding(layoutDirection),
+                    end = padding.calculateEndPadding(layoutDirection),
+                    top = padding.calculateTopPadding(),
+                ),
         ) {
             when {
-                state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                state.loading -> NodeFsLoadingIndicator()
 
                 state.error != null -> EmptyState(
                     icon = R.drawable.ic_archive,
@@ -159,7 +169,9 @@ fun ArchiveBrowserScreen(
                     message = state.error.orEmpty(),
                     actionLabel = "Try again",
                     onAction = viewModel::load,
-                    modifier = Modifier.align(Alignment.Center),
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(bottom = padding.calculateBottomPadding()),
                 )
 
                 else -> {
@@ -167,7 +179,12 @@ fun ArchiveBrowserScreen(
                     val entries = listing?.entries.orEmpty()
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 8.dp,
+                            bottom = 32.dp + padding.calculateBottomPadding(),
+                        ),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         item(key = "summary") {
@@ -203,7 +220,7 @@ fun ArchiveBrowserScreen(
                             item(key = "entries-header") {
                                 Text(
                                     text = "Contents",
-                                    style = MaterialTheme.typography.titleLarge,
+                                    style = MaterialTheme.typography.titleLargeEmphasized,
                                     modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
                                 )
                             }
@@ -348,7 +365,7 @@ private fun ArchiveSummaryCard(
 ) {
     val scheme = MaterialTheme.colorScheme
     Surface(
-        shape = RoundedCornerShape(28.dp),
+        shape = MaterialTheme.shapes.extraLarge,
         color = scheme.primaryContainer,
         contentColor = scheme.onPrimaryContainer,
         modifier = Modifier.fillMaxWidth(),
@@ -361,13 +378,13 @@ private fun ArchiveSummaryCard(
                     container = scheme.onPrimaryContainer.copy(alpha = 0.12f),
                     size = 48.dp,
                     iconSize = 26.dp,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = MaterialTheme.shapes.large,
                 )
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "$entryCount file${if (entryCount == 1) "" else "s"} · $formatLabel",
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleMediumEmphasized,
                     )
                     Text(
                         text = "${FileFormats.formatSize(totalSize)} uncompressed · ${FileFormats.formatSize(archiveSize)} archive",
@@ -385,7 +402,7 @@ private fun ArchiveSummaryCard(
             if (apkInfo != null) {
                 Spacer(Modifier.height(10.dp))
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = MaterialTheme.shapes.large,
                     color = scheme.onPrimaryContainer.copy(alpha = 0.10f),
                     contentColor = scheme.onPrimaryContainer,
                     modifier = Modifier.fillMaxWidth(),
@@ -476,7 +493,7 @@ private fun ArchiveEntryRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(MaterialTheme.shapes.large)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -486,7 +503,7 @@ private fun ArchiveEntryRow(
             tint = kindTint(kind),
             size = 44.dp,
             iconSize = 24.dp,
-            shape = RoundedCornerShape(14.dp),
+            shape = MaterialTheme.shapes.medium,
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {

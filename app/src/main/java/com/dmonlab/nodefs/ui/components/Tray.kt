@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -155,7 +154,7 @@ private fun TrayHeader(
                 tint = leadingTint,
                 size = 44.dp,
                 iconSize = 24.dp,
-                shape = RoundedCornerShape(14.dp),
+                shape = MaterialTheme.shapes.medium,
             )
             Spacer(Modifier.width(12.dp))
         }
@@ -259,7 +258,7 @@ fun TrayActionItem(
     Surface(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(22.dp),
+        shape = MaterialTheme.shapes.largeIncreased,
         color = container,
         contentColor = contentColor,
         modifier = modifier.fillMaxWidth(),
@@ -272,7 +271,7 @@ fun TrayActionItem(
                 Box(
                     modifier = Modifier
                         .size(40.dp)
-                        .clip(RoundedCornerShape(13.dp))
+                        .clip(MaterialTheme.shapes.medium)
                         .background(contentColor.copy(alpha = 0.12f)),
                     contentAlignment = Alignment.Center,
                 ) {

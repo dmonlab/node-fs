@@ -6,6 +6,7 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -36,10 +37,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -125,6 +127,17 @@ private val PredictiveBackEnterFadeSpec: FiniteAnimationSpec<Float> =
         easing = PredictiveBackEasing,
     )
 
+private fun topLevelFadeThroughEnter(): EnterTransition =
+    fadeIn(
+        animationSpec = tween(durationMillis = 210, delayMillis = 90, easing = LinearEasing),
+    ) + scaleIn(
+        initialScale = 0.92f,
+        animationSpec = tween(durationMillis = 210, delayMillis = 90, easing = FastOutSlowInEasing),
+    )
+
+private fun topLevelFadeThroughExit(): ExitTransition =
+    fadeOut(animationSpec = tween(durationMillis = 90, easing = LinearEasing))
+
 private fun fullScreenPredictivePopEnter(): EnterTransition =
     scaleIn(
         animationSpec = PredictiveBackScaleSpec,
@@ -172,7 +185,6 @@ fun NodeFsApp(container: AppContainer) {
         val currentRoute = backStackEntry?.destination?.route
         val isRootRoute = currentRoute in rootRoutes
         val showBottomBar = isRootRoute && !(currentRoute == ROUTE_BROWSE && browseState.isSelectionMode)
-        val isDetailRoute = currentRoute != null && !isRootRoute
         val outstanding = queueState.operations.count { it.isActive }
 
         fun navigateRoot(route: String) {
@@ -269,8 +281,10 @@ fun NodeFsApp(container: AppContainer) {
                             onClick = { navigateRoot(ROUTE_BROWSE) },
                             icon = {
                                 Icon(
-                                    painter = painterResource(if (currentRoute == ROUTE_BROWSE) R.drawable.ic_folder else R.drawable.ic_folder),
-                                    contentDescription = stringResource(R.string.nav_browse),
+                                    painter = painterResource(
+                                        if (currentRoute == ROUTE_BROWSE) R.drawable.ic_folder else R.drawable.ic_folder_outlined,
+                                    ),
+                                    contentDescription = null,
                                 )
                             },
                             label = { Text(stringResource(R.string.nav_browse)) },
@@ -282,11 +296,22 @@ fun NodeFsApp(container: AppContainer) {
                                 BadgedBox(
                                     badge = {
                                         if (outstanding > 0) {
-                                            Badge { Text(if (outstanding > 99) "99+" else outstanding.toString()) }
+                                            Badge(
+                                                modifier = Modifier.semantics {
+                                                    contentDescription = "$outstanding active actions"
+                                                },
+                                            ) {
+                                                Text(if (outstanding > 99) "99+" else outstanding.toString())
+                                            }
                                         }
                                     },
                                 ) {
-                                    Icon(painter = painterResource(R.drawable.ic_queue), contentDescription = stringResource(R.string.nav_queue))
+                                    Icon(
+                                        painter = painterResource(
+                                            if (currentRoute == ROUTE_QUEUE) R.drawable.ic_queue else R.drawable.ic_queue_outlined,
+                                        ),
+                                        contentDescription = null,
+                                    )
                                 }
                             },
                             label = { Text(stringResource(R.string.nav_queue)) },
@@ -294,13 +319,27 @@ fun NodeFsApp(container: AppContainer) {
                         NavigationBarItem(
                             selected = currentRoute == ROUTE_NETWORK,
                             onClick = { navigateRoot(ROUTE_NETWORK) },
-                            icon = { Icon(painter = painterResource(R.drawable.ic_cloud), contentDescription = stringResource(R.string.title_connections)) },
+                            icon = {
+                                Icon(
+                                    painter = painterResource(
+                                        if (currentRoute == ROUTE_NETWORK) R.drawable.ic_cloud else R.drawable.ic_cloud_outlined,
+                                    ),
+                                    contentDescription = null,
+                                )
+                            },
                             label = { Text(stringResource(R.string.nav_network)) },
                         )
                         NavigationBarItem(
                             selected = currentRoute == ROUTE_PINS,
                             onClick = { navigateRoot(ROUTE_PINS) },
-                            icon = { Icon(painter = painterResource(R.drawable.ic_bookmark), contentDescription = stringResource(R.string.nav_pinned)) },
+                            icon = {
+                                Icon(
+                                    painter = painterResource(
+                                        if (currentRoute == ROUTE_PINS) R.drawable.ic_bookmark else R.drawable.ic_bookmark_border,
+                                    ),
+                                    contentDescription = null,
+                                )
+                            },
                             label = { Text(stringResource(R.string.nav_pinned)) },
                         )
                     }
@@ -313,19 +352,28 @@ fun NodeFsApp(container: AppContainer) {
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
-                    .consumeWindowInsets(innerPadding)
-                    .then(if (isDetailRoute) Modifier.navigationBarsPadding() else Modifier),
+                    .consumeWindowInsets(innerPadding),
                 enterTransition = {
-                    slideInHorizontally(
-                        animationSpec = ForwardSlideSpec,
-                        initialOffsetX = { fullWidth -> (fullWidth * slideDirection).toInt() },
-                    )
+                    val isRootSwitch = initialState.destination.route in rootRoutes && targetState.destination.route in rootRoutes
+                    if (isRootSwitch) {
+                        topLevelFadeThroughEnter()
+                    } else {
+                        slideInHorizontally(
+                            animationSpec = ForwardSlideSpec,
+                            initialOffsetX = { fullWidth -> (fullWidth * slideDirection).toInt() },
+                        )
+                    }
                 },
                 exitTransition = {
-                    slideOutHorizontally(
-                        animationSpec = ForwardSlideSpec,
-                        targetOffsetX = { fullWidth -> (-fullWidth * slideDirection).toInt() },
-                    )
+                    val isRootSwitch = initialState.destination.route in rootRoutes && targetState.destination.route in rootRoutes
+                    if (isRootSwitch) {
+                        topLevelFadeThroughExit()
+                    } else {
+                        slideOutHorizontally(
+                            animationSpec = ForwardSlideSpec,
+                            targetOffsetX = { fullWidth -> (-fullWidth * slideDirection).toInt() },
+                        )
+                    }
                 },
                 popEnterTransition = { fullScreenPredictivePopEnter() },
                 popExitTransition = { fullScreenPredictivePopExit() },
@@ -349,7 +397,12 @@ fun NodeFsApp(container: AppContainer) {
                 }
 
                 composable(ROUTE_QUEUE) {
-                    RouteSurface { QueueScreen(viewModel = queueViewModel) }
+                    RouteSurface {
+                        QueueScreen(
+                            viewModel = queueViewModel,
+                            onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
+                        )
+                    }
                 }
 
                 composable(ROUTE_NETWORK) {
@@ -357,12 +410,19 @@ fun NodeFsApp(container: AppContainer) {
                         NetworkScreen(
                             viewModel = networkViewModel,
                             onOpenConnection = { connection -> navController.navigate(remoteRoute(connection.id)) },
+                            onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
                         )
                     }
                 }
 
                 composable(ROUTE_PINS) {
-                    RouteSurface { PinsScreen(viewModel = pinsViewModel, onOpenBookmark = ::openBookmark) }
+                    RouteSurface {
+                        PinsScreen(
+                            viewModel = pinsViewModel,
+                            onOpenBookmark = ::openBookmark,
+                            onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
+                        )
+                    }
                 }
 
                 composable(ROUTE_SETTINGS) {

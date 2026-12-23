@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,10 +19,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -31,7 +34,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,8 +46,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -62,6 +65,8 @@ import com.dmonlab.nodefs.ui.components.BackIconButton
 import com.dmonlab.nodefs.ui.components.EmptyState
 import com.dmonlab.nodefs.ui.components.NodeFsActionTray
 import com.dmonlab.nodefs.ui.components.NodeFsIconTile
+import com.dmonlab.nodefs.ui.components.NodeFsLoadingIndicator
+import com.dmonlab.nodefs.ui.components.NodeFsPullToRefreshBox
 import com.dmonlab.nodefs.ui.components.NodeFsSearchBar
 import com.dmonlab.nodefs.ui.components.NodeFsTray
 import com.dmonlab.nodefs.ui.components.TrayActionItem
@@ -105,11 +110,14 @@ fun RemoteBrowserScreen(
     var editingPath by remember { mutableStateOf(false) }
     var pathInput by remember { mutableStateOf("") }
     var showSearch by rememberSaveable { mutableStateOf(false) }
+    var moreExpanded by remember { mutableStateOf(false) }
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val canEditPath = state.type != RemoteType.CLOUD
     val openPathEditor: () -> Unit = {
         pathInput = state.currentPath
         editingPath = true
     }
+    val titleModifier = if (canEditPath) Modifier.clickable(onClick = openPathEditor) else Modifier
 
     Box(
         modifier = Modifier
@@ -123,59 +131,77 @@ fun RemoteBrowserScreen(
             },
     ) {
     Scaffold(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            TopAppBar(
-                title = {
-                    Column(
-                        modifier = if (canEditPath) Modifier.clickable(onClick = openPathEditor) else Modifier,
-                    ) {
+            if (state.locationLabel.isNotBlank()) {
+                TopAppBar(
+                    title = {
                         Text(
                             text = state.connectionName.ifBlank { stringResource(R.string.tag_remote) },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = titleModifier,
                         )
-                        if (state.locationLabel.isNotBlank()) {
-                            Text(
-                                text = state.locationLabel,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.StartEllipsis,
-                            )
+                    },
+                    subtitle = {
+                        Text(
+                            text = state.locationLabel,
+                            maxLines = 1,
+                            overflow = TextOverflow.StartEllipsis,
+                            modifier = titleModifier,
+                        )
+                    },
+                    navigationIcon = { BackIconButton(onClick = goBack) },
+                    actions = {
+                        IconButton(onClick = { showSearch = true }) {
+                            Icon(painter = painterResource(R.drawable.ic_search), contentDescription = "Search")
                         }
-                    }
-                },
-                navigationIcon = { BackIconButton(onClick = goBack) },
-                actions = {
-                    IconButton(onClick = { showSearch = true }) {
-                        Icon(painter = painterResource(R.drawable.ic_search), contentDescription = "Search")
-                    }
-                    IconButton(onClick = viewModel::navigateUp, enabled = state.canGoUp) {
-                        Icon(painter = painterResource(R.drawable.ic_arrow_upward), contentDescription = stringResource(R.string.action_up_one_level))
-                    }
-                    IconButton(onClick = viewModel::goToRoot, enabled = state.canGoUp) {
-                        Icon(painter = painterResource(R.drawable.ic_home), contentDescription = stringResource(R.string.action_connection_root))
-                    }
-                    if (state.refreshControls != RefreshControls.PULL_ONLY) {
-                        IconButton(onClick = viewModel::refresh, enabled = state.busyPath == null) {
-                            Icon(painter = painterResource(R.drawable.ic_refresh), contentDescription = stringResource(R.string.action_refresh))
+                        IconButton(onClick = { moreExpanded = true }) {
+                            Icon(painter = painterResource(R.drawable.ic_more_vert), contentDescription = stringResource(R.string.action_more_actions))
                         }
-                    }
-                },
-            )
+                    },
+                    scrollBehavior = scrollBehavior,
+                )
+            } else {
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = state.connectionName.ifBlank { stringResource(R.string.tag_remote) },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = titleModifier,
+                        )
+                    },
+                    navigationIcon = { BackIconButton(onClick = goBack) },
+                    actions = {
+                        IconButton(onClick = { showSearch = true }) {
+                            Icon(painter = painterResource(R.drawable.ic_search), contentDescription = "Search")
+                        }
+                        IconButton(onClick = { moreExpanded = true }) {
+                            Icon(painter = painterResource(R.drawable.ic_more_vert), contentDescription = stringResource(R.string.action_more_actions))
+                        }
+                    },
+                    scrollBehavior = scrollBehavior,
+                )
+            }
         },
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = padding.calculateTopPadding()),
+                .padding(
+                    start = padding.calculateStartPadding(layoutDirection),
+                    end = padding.calculateEndPadding(layoutDirection),
+                    top = padding.calculateTopPadding(),
+                ),
         ) {
             if (state.busyPath != null) {
                 Surface(
                     color = MaterialTheme.colorScheme.secondaryContainer,
                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    shape = RoundedCornerShape(18.dp),
+                    shape = MaterialTheme.shapes.large,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 6.dp),
@@ -199,7 +225,7 @@ fun RemoteBrowserScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
                         .height(3.dp)
-                        .clip(RoundedCornerShape(2.dp)),
+                        .clip(CircleShape),
                 )
             }
             if (showSearch || state.searchActive) {
@@ -223,7 +249,7 @@ fun RemoteBrowserScreen(
                     placeholder = "Search ${state.connectionName.ifBlank { "remote" }}",
                 )
             }
-            PullToRefreshBox(
+            NodeFsPullToRefreshBox(
                 isRefreshing = state.refreshing,
                 onRefresh = viewModel::refresh,
                 enabled = state.refreshControls != RefreshControls.BUTTON_ONLY,
@@ -235,14 +261,13 @@ fun RemoteBrowserScreen(
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     when {
-                        state.loading && state.entries.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator()
-                        }
+                        state.loading && state.entries.isEmpty() -> NodeFsLoadingIndicator()
 
                         state.error != null -> Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .verticalScroll(rememberScrollState()),
+                                .verticalScroll(rememberScrollState())
+                                .padding(bottom = padding.calculateBottomPadding()),
                             contentAlignment = Alignment.Center,
                         ) {
                             EmptyState(
@@ -257,7 +282,8 @@ fun RemoteBrowserScreen(
                         state.searchActive && state.displayEntries.isEmpty() && !state.searching -> Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .verticalScroll(rememberScrollState()),
+                                .verticalScroll(rememberScrollState())
+                                .padding(bottom = padding.calculateBottomPadding()),
                             contentAlignment = Alignment.Center,
                         ) {
                             EmptyState(
@@ -272,7 +298,8 @@ fun RemoteBrowserScreen(
                         state.entries.isEmpty() -> Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .verticalScroll(rememberScrollState()),
+                                .verticalScroll(rememberScrollState())
+                                .padding(bottom = padding.calculateBottomPadding()),
                             contentAlignment = Alignment.Center,
                         ) {
                             EmptyState(
@@ -284,7 +311,12 @@ fun RemoteBrowserScreen(
 
                         else -> LazyColumn(
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 28.dp),
+                            contentPadding = PaddingValues(
+                                start = 12.dp,
+                                end = 12.dp,
+                                top = 4.dp,
+                                bottom = 28.dp + padding.calculateBottomPadding(),
+                            ),
                         ) {
                             items(state.displayEntries, key = { it.key }) { entry ->
                                 RemoteRow(
@@ -307,6 +339,55 @@ fun RemoteBrowserScreen(
             }
         }
     }
+    }
+
+    if (moreExpanded) {
+        NodeFsActionTray(
+            title = stringResource(R.string.action_more_actions),
+            subtitle = state.connectionName.ifBlank { stringResource(R.string.tag_remote) },
+            onDismissRequest = { moreExpanded = false },
+        ) {
+            TrayActionItem(
+                label = stringResource(R.string.action_up_one_level),
+                icon = R.drawable.ic_arrow_upward,
+                enabled = state.canGoUp,
+                onClick = {
+                    moreExpanded = false
+                    viewModel.navigateUp()
+                },
+            )
+            TrayActionItem(
+                label = stringResource(R.string.action_connection_root),
+                icon = R.drawable.ic_home,
+                enabled = state.canGoUp,
+                onClick = {
+                    moreExpanded = false
+                    viewModel.goToRoot()
+                },
+            )
+            if (canEditPath) {
+                TrayActionItem(
+                    label = stringResource(R.string.action_edit_directory),
+                    icon = R.drawable.ic_edit,
+                    onClick = {
+                        moreExpanded = false
+                        openPathEditor()
+                    },
+                )
+            }
+            if (state.refreshControls != RefreshControls.PULL_ONLY) {
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                TrayActionItem(
+                    label = stringResource(R.string.action_refresh),
+                    icon = R.drawable.ic_refresh,
+                    enabled = state.busyPath == null,
+                    onClick = {
+                        moreExpanded = false
+                        viewModel.refresh()
+                    },
+                )
+            }
+        }
     }
 
     if (editingPath && canEditPath) {
@@ -346,7 +427,7 @@ private fun RemoteRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(MaterialTheme.shapes.large)
             .clickable(enabled = !busy, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -356,7 +437,7 @@ private fun RemoteRow(
             tint = kindTint(entry.kind),
             size = 46.dp,
             iconSize = 25.dp,
-            shape = RoundedCornerShape(15.dp),
+            shape = MaterialTheme.shapes.large,
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {

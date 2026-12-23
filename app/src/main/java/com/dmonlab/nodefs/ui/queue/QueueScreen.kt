@@ -1,5 +1,6 @@
 package com.dmonlab.nodefs.ui.queue
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,15 +17,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LargeTopAppBar
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -41,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -50,6 +53,7 @@ import com.dmonlab.nodefs.data.model.ConflictPolicy
 import com.dmonlab.nodefs.data.model.OperationStatus
 import com.dmonlab.nodefs.data.model.OperationType
 import com.dmonlab.nodefs.data.model.PendingOperation
+import com.dmonlab.nodefs.ui.components.CenteredMaxWidthBox
 import com.dmonlab.nodefs.ui.components.EmptyState
 import com.dmonlab.nodefs.ui.components.NodeFsIconTile
 import com.dmonlab.nodefs.ui.components.SectionHeader
@@ -59,7 +63,10 @@ import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun QueueScreen(viewModel: QueueViewModel) {
+fun QueueScreen(
+    viewModel: QueueViewModel,
+    onOpenSettings: () -> Unit,
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
 
@@ -70,19 +77,26 @@ fun QueueScreen(viewModel: QueueViewModel) {
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            LargeTopAppBar(
-                title = { Text("Queue") },
+            LargeFlexibleTopAppBar(
+                title = { Text(stringResource(R.string.nav_queue)) },
+                actions = {
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_settings),
+                            contentDescription = stringResource(R.string.cd_settings),
+                        )
+                    }
+                },
                 scrollBehavior = scrollBehavior,
             )
         },
     ) { padding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+        CenteredMaxWidthBox(modifier = Modifier.padding(padding)) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
             item(key = "summary") {
                 QueueSummaryCard(
                     state = state,
@@ -129,6 +143,7 @@ fun QueueScreen(viewModel: QueueViewModel) {
                     OperationCard(operation = operation, running = state.running, viewModel = viewModel)
                 }
             }
+            }
         }
     }
 }
@@ -142,7 +157,7 @@ private fun QueueSummaryCard(
 ) {
     val scheme = MaterialTheme.colorScheme
     Surface(
-        shape = RoundedCornerShape(30.dp),
+        shape = MaterialTheme.shapes.extraLarge,
         color = scheme.primaryContainer,
         contentColor = scheme.onPrimaryContainer,
         modifier = Modifier.fillMaxWidth(),
@@ -155,7 +170,7 @@ private fun QueueSummaryCard(
                     container = scheme.onPrimaryContainer.copy(alpha = 0.12f),
                     size = 46.dp,
                     iconSize = 25.dp,
-                    shape = RoundedCornerShape(15.dp),
+                    shape = MaterialTheme.shapes.large,
                 )
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -166,7 +181,7 @@ private fun QueueSummaryCard(
                             state.outstandingCount == 1 -> "1 action in the queue"
                             else -> "${state.outstandingCount} actions in the queue"
                         },
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleLargeEmphasized,
                     )
                     Text(
                         text = if (state.running) {
@@ -210,28 +225,40 @@ private fun QueueSummaryCard(
                         },
                     )
                 }
+                val secondaryButtonColors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = scheme.onPrimaryContainer,
+                    disabledContentColor = scheme.onPrimaryContainer.copy(alpha = 0.38f),
+                )
+                val secondaryBorder = BorderStroke(
+                    1.dp,
+                    scheme.onPrimaryContainer.copy(alpha = if (state.running && !state.pauseRequested || !state.running && state.doneCount > 0) 0.38f else 0.16f),
+                )
                 if (state.running) {
                     OutlinedButton(
                         onClick = onPause,
                         enabled = !state.pauseRequested,
+                        colors = secondaryButtonColors,
+                        border = secondaryBorder,
                     ) { Text(if (state.pauseRequested) "Pausing…" else "Pause after current") }
                 } else {
                     OutlinedButton(
                         onClick = onClearFinished,
                         enabled = state.doneCount > 0,
+                        colors = secondaryButtonColors,
+                        border = secondaryBorder,
                     ) { Text("Clear finished") }
                 }
             }
             if (state.conflictCount > 0 || state.failedCount > 0) {
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(12.dp))
                 val parts = buildList {
                     if (state.conflictCount > 0) add("${state.conflictCount} conflict${if (state.conflictCount == 1) "" else "s"}")
                     if (state.failedCount > 0) add("${state.failedCount} failed")
                 }
-                Text(
-                    text = "Needs attention: ${parts.joinToString(" · ")}. Resolve or retry below.",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = scheme.error,
+                StatusPill(
+                    text = "Needs attention: ${parts.joinToString(" · ")}",
+                    container = scheme.errorContainer,
+                    content = scheme.onErrorContainer,
                 )
             }
         }
@@ -253,7 +280,7 @@ private fun OperationCard(
         else -> scheme.secondary
     }
     Surface(
-        shape = RoundedCornerShape(28.dp),
+        shape = MaterialTheme.shapes.extraLarge,
         color = if (attention) scheme.errorContainer.copy(alpha = 0.5f) else scheme.surfaceContainerLow,
         tonalElevation = if (attention) 0.dp else 1.dp,
         modifier = Modifier.fillMaxWidth(),
@@ -265,7 +292,7 @@ private fun OperationCard(
                     tint = tint,
                     size = 44.dp,
                     iconSize = 23.dp,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = MaterialTheme.shapes.medium,
                 )
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {

@@ -10,13 +10,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -54,7 +54,7 @@ fun NodeFsSearchBar(
                 onValueChange = onQueryChange,
                 placeholder = { Text(placeholder) },
                 singleLine = true,
-                shape = RoundedCornerShape(18.dp),
+                shape = MaterialTheme.shapes.large,
                 leadingIcon = {
                     Icon(painter = painterResource(R.drawable.ic_search), contentDescription = null, modifier = Modifier.size(20.dp))
                 },
@@ -76,25 +76,22 @@ fun NodeFsSearchBar(
                 Icon(painter = painterResource(R.drawable.ic_close), contentDescription = "Close search")
             }
         }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(top = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            FilterChip(
-                selected = !recursive,
-                onClick = { onRecursiveChange(false) },
-                label = { Text("This folder") },
-            )
-            FilterChip(
-                selected = recursive,
-                onClick = { onRecursiveChange(true) },
-                label = { Text("Include subfolders") },
-            )
-            if (query.isBlank() && history.isNotEmpty()) {
+        SingleChoiceConnectedGroup(
+            options = listOf(false, true),
+            selected = recursive,
+            onSelect = onRecursiveChange,
+            labelOf = { isRecursive -> if (isRecursive) "Include subfolders" else "This folder" },
+            modifier = Modifier.padding(top = 8.dp),
+        )
+        if (query.isBlank() && history.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(top = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 TextButton(onClick = onClearHistory) { Text("Clear history") }
                 history.forEach { term ->
                     FilterChip(

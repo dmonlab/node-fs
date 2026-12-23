@@ -17,20 +17,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -51,7 +47,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -65,7 +60,7 @@ import com.dmonlab.nodefs.data.FileFormats
 import com.dmonlab.nodefs.data.ImageDecodeResult
 import com.dmonlab.nodefs.data.ImageFormatSupport
 import com.dmonlab.nodefs.data.model.FileKind
-import com.dmonlab.nodefs.ui.components.NodeFsIconTile
+import com.dmonlab.nodefs.ui.components.NodeFsLoadingIndicator
 import com.dmonlab.nodefs.ui.components.NodeFsTray
 import com.dmonlab.nodefs.ui.components.TrayActionItem
 import kotlinx.coroutines.Dispatchers
@@ -97,7 +92,7 @@ internal fun EpubPreview(file: File) {
         }
     }
     when (val current = state) {
-        EpubLoadState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        EpubLoadState.Loading -> NodeFsLoadingIndicator()
         is EpubLoadState.Failed -> NoPreview(
             kind = FileKind.DOCUMENT,
             title = "Couldn't open this EPUB",
@@ -125,7 +120,7 @@ internal fun EpubPreview(file: File) {
                 ) {
                     item(key = "book-header") {
                         Surface(
-                            shape = RoundedCornerShape(28.dp),
+                            shape = MaterialTheme.shapes.extraLarge,
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
@@ -170,10 +165,11 @@ internal fun EpubPreview(file: File) {
                     }
                 }
                 Surface(
-                    shape = RoundedCornerShape(28.dp),
+                    shape = MaterialTheme.shapes.extraLarge,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier
                         .align(Alignment.CenterHorizontally)
+                        .navigationBarsPadding()
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                 ) {
                     Row(
@@ -183,7 +179,6 @@ internal fun EpubPreview(file: File) {
                         FilledTonalIconButton(
                             onClick = { if (safeIndex > 0) chapterIndex = safeIndex - 1 },
                             enabled = safeIndex > 0,
-                            modifier = Modifier.size(44.dp),
                         ) {
                             Icon(painter = painterResource(R.drawable.ic_skip_previous), contentDescription = "Previous chapter")
                         }
@@ -196,7 +191,6 @@ internal fun EpubPreview(file: File) {
                         FilledTonalIconButton(
                             onClick = { if (safeIndex < book.chapters.lastIndex) chapterIndex = safeIndex + 1 },
                             enabled = safeIndex < book.chapters.lastIndex,
-                            modifier = Modifier.size(44.dp),
                         ) {
                             Icon(painter = painterResource(R.drawable.ic_skip_next), contentDescription = "Next chapter")
                         }
@@ -293,7 +287,7 @@ internal fun HtmlPreview(file: File) {
         Box(Modifier.fillMaxSize()) {
             AndroidView(factory = { webView }, modifier = Modifier.fillMaxSize())
             if (loading) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                NodeFsLoadingIndicator()
             }
         }
     }
@@ -324,7 +318,7 @@ internal fun FontPreview(file: File, displayName: String) {
         }
     }
     when (val current = state) {
-        FontLoadState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        FontLoadState.Loading -> NodeFsLoadingIndicator()
         is FontLoadState.Failed -> NoPreview(
             kind = FileKind.DOCUMENT,
             title = "Couldn't preview this font",
@@ -339,11 +333,12 @@ internal fun FontPreview(file: File, displayName: String) {
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
                     .padding(horizontal = 18.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Surface(
-                    shape = RoundedCornerShape(28.dp),
+                    shape = MaterialTheme.shapes.extraLarge,
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -361,11 +356,11 @@ internal fun FontPreview(file: File, displayName: String) {
                     value = sample,
                     onValueChange = { sample = it },
                     label = { Text("Sample text") },
-                    shape = RoundedCornerShape(18.dp),
+                    shape = MaterialTheme.shapes.large,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Surface(
-                    shape = RoundedCornerShape(28.dp),
+                    shape = MaterialTheme.shapes.extraLarge,
                     color = MaterialTheme.colorScheme.surfaceContainer,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -381,7 +376,7 @@ internal fun FontPreview(file: File, displayName: String) {
                     }
                 }
                 Surface(
-                    shape = RoundedCornerShape(28.dp),
+                    shape = MaterialTheme.shapes.extraLarge,
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -452,7 +447,7 @@ internal fun CustomImagePreview(file: File, displayName: String) {
         }
     }
     when (val current = state) {
-        CustomImageState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        CustomImageState.Loading -> NodeFsLoadingIndicator()
         is CustomImageState.Failed -> NoPreview(
             kind = FileKind.IMAGE,
             title = "Couldn't decode this image",
@@ -520,7 +515,7 @@ internal fun AudioTagDialog(
                 onValueChange = { title = it },
                 label = { Text("Title") },
                 singleLine = true,
-                shape = RoundedCornerShape(16.dp),
+                shape = MaterialTheme.shapes.large,
                 modifier = Modifier.fillMaxWidth(),
             )
             OutlinedTextField(
@@ -528,7 +523,7 @@ internal fun AudioTagDialog(
                 onValueChange = { artist = it },
                 label = { Text("Artist") },
                 singleLine = true,
-                shape = RoundedCornerShape(16.dp),
+                shape = MaterialTheme.shapes.large,
                 modifier = Modifier.fillMaxWidth(),
             )
             OutlinedTextField(
@@ -536,7 +531,7 @@ internal fun AudioTagDialog(
                 onValueChange = { album = it },
                 label = { Text("Album") },
                 singleLine = true,
-                shape = RoundedCornerShape(16.dp),
+                shape = MaterialTheme.shapes.large,
                 modifier = Modifier.fillMaxWidth(),
             )
             OutlinedTextField(
@@ -544,7 +539,7 @@ internal fun AudioTagDialog(
                 onValueChange = { track = it },
                 label = { Text("Track") },
                 singleLine = true,
-                shape = RoundedCornerShape(16.dp),
+                shape = MaterialTheme.shapes.large,
                 modifier = Modifier.fillMaxWidth(),
             )
             OutlinedTextField(
@@ -552,7 +547,7 @@ internal fun AudioTagDialog(
                 onValueChange = { year = it },
                 label = { Text("Year") },
                 singleLine = true,
-                shape = RoundedCornerShape(16.dp),
+                shape = MaterialTheme.shapes.large,
                 modifier = Modifier.fillMaxWidth(),
             )
             OutlinedTextField(
@@ -560,7 +555,7 @@ internal fun AudioTagDialog(
                 onValueChange = { genre = it },
                 label = { Text("Genre") },
                 singleLine = true,
-                shape = RoundedCornerShape(16.dp),
+                shape = MaterialTheme.shapes.large,
                 modifier = Modifier.fillMaxWidth(),
             )
         }

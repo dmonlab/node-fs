@@ -216,7 +216,6 @@ private fun CopyIconButton(
             clipboard?.setPrimaryClip(ClipData.newPlainText(label, value))
             onMessage("Copied $label")
         },
-        modifier = Modifier.size(36.dp),
     ) {
         Icon(
             painter = painterResource(R.drawable.ic_copy),

@@ -20,7 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
@@ -31,7 +31,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeTopAppBar
+import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -53,6 +53,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -68,6 +69,7 @@ import com.dmonlab.nodefs.data.remote.isStorageCardSource
 import com.dmonlab.nodefs.data.remote.remoteType
 import com.dmonlab.nodefs.data.remote.startPath
 import com.dmonlab.nodefs.data.remote.validateConnectionDraft
+import com.dmonlab.nodefs.ui.components.CenteredMaxWidthBox
 import com.dmonlab.nodefs.ui.components.EmptyState
 import com.dmonlab.nodefs.ui.components.NodeFsActionTray
 import com.dmonlab.nodefs.ui.components.NodeFsIconTile
@@ -116,6 +118,7 @@ private fun connectionAddress(connection: RemoteConnectionEntity): String {
 fun NetworkScreen(
     viewModel: NetworkViewModel,
     onOpenConnection: (RemoteConnectionEntity) -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     val connections by viewModel.connections.collectAsStateWithLifecycle()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
@@ -142,8 +145,16 @@ fun NetworkScreen(
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            LargeTopAppBar(
-                title = { Text("Connections") },
+            LargeFlexibleTopAppBar(
+                title = { Text(stringResource(R.string.nav_network)) },
+                actions = {
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_settings),
+                            contentDescription = stringResource(R.string.cd_settings),
+                        )
+                    }
+                },
                 scrollBehavior = scrollBehavior,
             )
         },
@@ -158,13 +169,12 @@ fun NetworkScreen(
             )
         },
     ) { padding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 110.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+        CenteredMaxWidthBox(modifier = Modifier.padding(padding)) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 110.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
             item(key = "intro") {
                 RemoteIntroCard()
             }
@@ -182,7 +192,7 @@ fun NetworkScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+                            .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         listOf("All", "Storage", "Transfer").forEach { option ->
@@ -229,6 +239,7 @@ fun NetworkScreen(
                     )
                 }
             }
+            }
         }
     }
 
@@ -258,7 +269,7 @@ fun NetworkScreen(
 @Composable
 private fun RemoteIntroCard() {
     Surface(
-        shape = RoundedCornerShape(28.dp),
+        shape = MaterialTheme.shapes.extraLarge,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -271,7 +282,7 @@ private fun RemoteIntroCard() {
                 tint = MaterialTheme.colorScheme.primary,
                 size = 46.dp,
                 iconSize = 25.dp,
-                shape = RoundedCornerShape(15.dp),
+                shape = MaterialTheme.shapes.medium,
             )
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -299,7 +310,7 @@ private fun ConnectionCard(
     val type = connection.remoteType()
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(26.dp),
+        shape = MaterialTheme.shapes.extraLarge,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         tonalElevation = 1.dp,
         modifier = Modifier.fillMaxWidth(),
@@ -313,7 +324,7 @@ private fun ConnectionCard(
                 tint = MaterialTheme.colorScheme.primary,
                 size = 48.dp,
                 iconSize = 26.dp,
-                shape = RoundedCornerShape(16.dp),
+                shape = MaterialTheme.shapes.large,
             )
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -501,7 +512,7 @@ private fun ConnectionEditorDialog(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Surface(
-                shape = RoundedCornerShape(28.dp),
+                shape = MaterialTheme.shapes.extraLarge,
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -555,7 +566,7 @@ private fun ConnectionEditorDialog(
                 label = { Text("Connection name") },
                 placeholder = { Text("e.g., Home NAS") },
                 singleLine = true,
-                shape = RoundedCornerShape(16.dp),
+                shape = MaterialTheme.shapes.large,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                 keyboardActions = nextAction,
                 modifier = Modifier.fillMaxWidth(),
@@ -563,7 +574,7 @@ private fun ConnectionEditorDialog(
 
             if (draft.type == RemoteType.CLOUD) {
                 Surface(
-                    shape = RoundedCornerShape(24.dp),
+                    shape = MaterialTheme.shapes.largeIncreased,
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -574,7 +585,7 @@ private fun ConnectionEditorDialog(
                                 tint = MaterialTheme.colorScheme.primary,
                                 size = 44.dp,
                                 iconSize = 24.dp,
-                                shape = RoundedCornerShape(14.dp),
+                                shape = MaterialTheme.shapes.medium,
                             )
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
@@ -619,7 +630,7 @@ private fun ConnectionEditorDialog(
                     label = { Text("Host or IP address") },
                     placeholder = { Text("nas.local or 192.168.1.20") },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = MaterialTheme.shapes.large,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                     keyboardActions = nextAction,
                     modifier = Modifier.fillMaxWidth(),
@@ -633,7 +644,7 @@ private fun ConnectionEditorDialog(
                         onValueChange = { update(draft.copy(username = it)) },
                         label = { Text("Username") },
                         singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = MaterialTheme.shapes.large,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                         keyboardActions = nextAction,
                         modifier = Modifier.weight(1.5f),
@@ -644,7 +655,7 @@ private fun ConnectionEditorDialog(
                         label = { Text("Port") },
                         placeholder = { Text(effectivePort(draft.type, "", draft.useTls).toString()) },
                         singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = MaterialTheme.shapes.large,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
                         keyboardActions = nextAction,
                         modifier = Modifier.weight(1f),
@@ -655,7 +666,7 @@ private fun ConnectionEditorDialog(
                     onValueChange = { update(draft.copy(password = it)) },
                     label = { Text("Password") },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = MaterialTheme.shapes.large,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = doneAction,
@@ -673,7 +684,7 @@ private fun ConnectionEditorDialog(
                         label = { Text("Private key file (optional)") },
                         placeholder = { Text("/storage/emulated/0/Download/id_ed25519") },
                         singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = MaterialTheme.shapes.large,
                         supportingText = { Text("OpenSSH or PEM key. Leave blank to use the password above.") },
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -683,7 +694,7 @@ private fun ConnectionEditorDialog(
                             onValueChange = { update(draft.copy(passphrase = it)) },
                             label = { Text("Key passphrase (optional)") },
                             singleLine = true,
-                            shape = RoundedCornerShape(16.dp),
+                            shape = MaterialTheme.shapes.large,
                             visualTransformation = PasswordVisualTransformation(),
                             supportingText = { Text(if (isEditing) "Leave blank to keep a saved passphrase." else "Stored encrypted with the Android Keystore.") },
                             modifier = Modifier.fillMaxWidth(),
@@ -692,7 +703,7 @@ private fun ConnectionEditorDialog(
                 }
                 if (draft.type == RemoteType.WEBDAV) {
                     Surface(
-                        shape = RoundedCornerShape(20.dp),
+                        shape = MaterialTheme.shapes.largeIncreased,
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -736,7 +747,7 @@ private fun ConnectionEditorDialog(
                         )
                     },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = MaterialTheme.shapes.large,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = doneAction,
                     supportingText = { Text(rootPathSupporting(draft.type)) },
@@ -747,7 +758,7 @@ private fun ConnectionEditorDialog(
 
             if (attempted && validation != null) {
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = MaterialTheme.shapes.largeIncreased,
                     color = MaterialTheme.colorScheme.errorContainer,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -777,7 +788,7 @@ private fun ConnectionEditorDialog(
             if (testState.testing || testState.message != null) {
                 val success = testState.success
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = MaterialTheme.shapes.largeIncreased,
                     color = when (success) {
                         true -> MaterialTheme.colorScheme.primaryContainer
                         false -> MaterialTheme.colorScheme.errorContainer
@@ -822,7 +833,7 @@ private fun ConnectionEditorDialog(
 @Composable
 private fun EditorInfoCard(text: String) {
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = MaterialTheme.shapes.largeIncreased,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth(),
     ) {

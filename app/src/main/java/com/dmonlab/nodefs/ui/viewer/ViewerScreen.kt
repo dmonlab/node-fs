@@ -25,14 +25,16 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -51,6 +53,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -70,12 +73,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -94,6 +99,7 @@ import com.dmonlab.nodefs.data.ImageFormatSupport
 import com.dmonlab.nodefs.data.model.FileKind
 import com.dmonlab.nodefs.ui.components.BackIconButton
 import com.dmonlab.nodefs.ui.components.NodeFsIconTile
+import com.dmonlab.nodefs.ui.components.NodeFsLoadingIndicator
 import com.dmonlab.nodefs.ui.components.fileIconRes
 import com.dmonlab.nodefs.ui.components.kindTint
 import kotlinx.coroutines.Dispatchers
@@ -129,25 +135,26 @@ fun ViewerScreen(
         shareExternally(context, file, mime) { container.messages.show(it) }
     }
 
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val layoutDirection = LocalLayoutDirection.current
+
     Scaffold(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             TopAppBar(
-                title = {
-                    Column {
-                        Text(displayName, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            text = buildString {
-                                append(FileClassifier.formatLabel(displayName, kind))
-                                if (exists) append(" · ").append(FileFormats.formatSize(file.length()))
-                                if (readOnly) append(" · read-only preview")
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                title = { Text(displayName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                subtitle = {
+                    Text(
+                        text = buildString {
+                            append(FileClassifier.formatLabel(displayName, kind))
+                            if (exists) append(" · ").append(FileFormats.formatSize(file.length()))
+                            if (readOnly) append(" · read-only preview")
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 },
                 navigationIcon = { BackIconButton(onClick = onBack) },
                 actions = {
@@ -165,13 +172,18 @@ fun ViewerScreen(
                         }
                     }
                 },
+                scrollBehavior = scrollBehavior,
             )
         },
     ) { padding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = padding.calculateTopPadding()),
+                .padding(
+                    start = padding.calculateStartPadding(layoutDirection),
+                    end = padding.calculateEndPadding(layoutDirection),
+                    top = padding.calculateTopPadding(),
+                ),
         ) {
             when {
                 !exists -> NoPreview(
@@ -233,6 +245,7 @@ internal fun NoPreview(
     Column(
         modifier = modifier
             .fillMaxSize()
+            .navigationBarsPadding()
             .padding(horizontal = 28.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -242,7 +255,7 @@ internal fun NoPreview(
             tint = kindTint(kind),
             size = 96.dp,
             iconSize = 46.dp,
-            shape = RoundedCornerShape(30.dp),
+            shape = MaterialTheme.shapes.extraLarge,
         )
         Spacer(Modifier.height(20.dp))
         Text(
@@ -337,7 +350,7 @@ private fun ZoomableImageFile(file: File, displayName: String) {
                 .fillMaxSize()
                 .then(transformModifier),
             loading = {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                NodeFsLoadingIndicator()
             },
             error = {
                 Column(
@@ -350,7 +363,7 @@ private fun ZoomableImageFile(file: File, displayName: String) {
                         tint = MaterialTheme.colorScheme.error,
                         size = 80.dp,
                         iconSize = 38.dp,
-                        shape = RoundedCornerShape(26.dp),
+                        shape = MaterialTheme.shapes.extraLarge,
                     )
                     Spacer(Modifier.height(16.dp))
                     Text("Couldn't decode this image", style = MaterialTheme.typography.titleMedium)
@@ -391,7 +404,7 @@ private fun PdfPreview(file: File) {
             onShare = null,
         )
 
-        pageCount == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        pageCount == null -> NodeFsLoadingIndicator()
 
         pageCount == 0 -> NoPreview(
             kind = FileKind.PDF,
@@ -413,10 +426,11 @@ private fun PdfPreview(file: File) {
                     PdfPageImage(file = file, pageIndex = pageIndex)
                 }
                 Surface(
-                    shape = RoundedCornerShape(28.dp),
+                    shape = MaterialTheme.shapes.extraLarge,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier
                         .align(Alignment.CenterHorizontally)
+                        .navigationBarsPadding()
                         .padding(bottom = 18.dp),
                 ) {
                     Row(
@@ -451,7 +465,7 @@ private fun PdfPageImage(file: File, pageIndex: Int) {
     ZoomableBox(modifier = Modifier.fillMaxSize()) { transformModifier ->
         val page = bitmap
         if (page == null) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            NodeFsLoadingIndicator()
         } else {
             Image(
                 bitmap = page,
@@ -633,6 +647,8 @@ private fun AudioPreview(file: File, displayName: String, onMessage: (String) ->
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
             .padding(horizontal = 28.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -642,7 +658,7 @@ private fun AudioPreview(file: File, displayName: String, onMessage: (String) ->
             tint = scheme.primary,
             size = 120.dp,
             iconSize = 58.dp,
-            shape = RoundedCornerShape(36.dp),
+            shape = MaterialTheme.shapes.extraLargeIncreased,
         )
         Spacer(Modifier.height(22.dp))
         val tags = metadata
@@ -776,8 +792,9 @@ private fun AudioPreview(file: File, displayName: String, onMessage: (String) ->
 
 @Composable
 private fun AudioMetadataCard(metadata: AudioMetadata?, editable: Boolean, onEdit: () -> Unit) {
+    val stackVertically = LocalDensity.current.fontScale >= 1.35f
     Surface(
-        shape = RoundedCornerShape(24.dp),
+        shape = MaterialTheme.shapes.largeIncreased,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -787,7 +804,7 @@ private fun AudioMetadataCard(metadata: AudioMetadata?, editable: Boolean, onEdi
         ) {
             Text(
                 text = metadata?.codec?.takeIf { it.isNotBlank() }?.let { "Tags · $it" } ?: "Tags",
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleSmallEmphasized,
                 color = MaterialTheme.colorScheme.primary,
             )
             val rows = listOfNotNull(
@@ -806,23 +823,42 @@ private fun AudioMetadataCard(metadata: AudioMetadata?, editable: Boolean, onEdi
                 )
             } else {
                 rows.forEach { (label, value) ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.width(64.dp),
-                        )
-                        Text(
-                            text = value,
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                    if (stackVertically) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = value,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.width(72.dp),
+                            )
+                            Text(
+                                text = value,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
@@ -880,7 +916,7 @@ private fun TextPreview(file: File, displayName: String) {
         }
     }
     when (val current = state) {
-        TextLoadState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        TextLoadState.Loading -> NodeFsLoadingIndicator()
         is TextLoadState.Failed -> NoPreview(
             kind = FileKind.TEXT,
             title = "Couldn't preview this text",
@@ -894,7 +930,7 @@ private fun TextPreview(file: File, displayName: String) {
             Column(modifier = Modifier.fillMaxSize()) {
                 if (current.truncated) {
                     Surface(
-                        shape = RoundedCornerShape(20.dp),
+                        shape = MaterialTheme.shapes.largeIncreased,
                         color = MaterialTheme.colorScheme.tertiaryContainer,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -915,6 +951,7 @@ private fun TextPreview(file: File, displayName: String) {
                             modifier = Modifier
                                 .fillMaxSize()
                                 .verticalScroll(rememberScrollState())
+                                .navigationBarsPadding()
                                 .padding(horizontal = 20.dp, vertical = 14.dp),
                         )
                     } else {
@@ -935,6 +972,7 @@ private fun CodePreview(text: String, displayName: String) {
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
             .padding(horizontal = 18.dp, vertical = 14.dp),
     ) {
         Text(

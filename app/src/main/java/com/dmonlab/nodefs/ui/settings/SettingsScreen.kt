@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -15,13 +17,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MediumFlexibleTopAppBar
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -29,7 +32,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -39,9 +43,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -66,8 +74,10 @@ import com.dmonlab.nodefs.data.model.ViewMode
 import com.dmonlab.nodefs.service.LocalServerService
 import com.dmonlab.nodefs.ui.browse.FolderPickerSheet
 import com.dmonlab.nodefs.ui.components.BackIconButton
+import com.dmonlab.nodefs.ui.components.CenteredMaxWidthBox
 import com.dmonlab.nodefs.ui.components.NodeFsBrandMark
 import com.dmonlab.nodefs.ui.components.NodeFsIconTile
+import com.dmonlab.nodefs.ui.components.SingleChoiceConnectedGroup
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -103,38 +113,48 @@ fun SettingsScreen(
         if (!launched) StorageAccess.fallbackSettingsIntent()?.let { fallback -> runCatching { context.startActivity(fallback) } }
     }
 
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
+    val layoutDirection = LocalLayoutDirection.current
+
     Scaffold(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            TopAppBar(
+            MediumFlexibleTopAppBar(
                 title = { Text(stringResource(R.string.title_settings)) },
                 navigationIcon = { BackIconButton(onClick = onBack) },
+                scrollBehavior = scrollBehavior,
             )
         },
     ) { padding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = padding.calculateTopPadding()),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 36.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+        CenteredMaxWidthBox(
+            modifier = Modifier.padding(
+                start = padding.calculateStartPadding(layoutDirection),
+                end = padding.calculateEndPadding(layoutDirection),
+                top = padding.calculateTopPadding(),
+            ),
         ) {
-            item(key = "appearance") {
-                SettingsSection(title = "Appearance") {
-                    Text("Theme", style = MaterialTheme.typography.titleSmall)
-                    Spacer(Modifier.height(6.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        ThemeMode.entries.forEach { mode ->
-                            FilterChip(
-                                selected = settings.themeMode == mode,
-                                onClick = { scope.launch { container.settingsStore.setThemeMode(mode) } },
-                                label = { Text(mode.label) },
-                            )
-                        }
-                    }
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 8.dp,
+                    bottom = 36.dp + padding.calculateBottomPadding(),
+                ),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item(key = "appearance") {
+                    SettingsSection(title = "Appearance") {
+                        Text("Theme", style = MaterialTheme.typography.titleSmall)
+                        Spacer(Modifier.height(8.dp))
+                        SingleChoiceConnectedGroup(
+                            options = ThemeMode.entries,
+                            selected = settings.themeMode,
+                            onSelect = { mode -> scope.launch { container.settingsStore.setThemeMode(mode) } },
+                            labelOf = { it.label },
+                        )
                     HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
@@ -175,6 +195,11 @@ fun SettingsScreen(
                                     selected = settings.materialYouStyle == style,
                                     onClick = { scope.launch { container.settingsStore.setMaterialYouStyle(style) } },
                                     label = { Text(style.label) },
+                                    leadingIcon = if (settings.materialYouStyle == style) {
+                                        { Icon(painter = painterResource(R.drawable.ic_check), contentDescription = null, modifier = Modifier.size(18.dp)) }
+                                    } else {
+                                        null
+                                    },
                                 )
                             }
                         }
@@ -185,25 +210,14 @@ fun SettingsScreen(
             item(key = "browsing") {
                 SettingsSection(title = "Browsing defaults") {
                     Text("Layout", style = MaterialTheme.typography.titleSmall)
-                    Spacer(Modifier.height(6.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = settings.viewMode == ViewMode.LIST,
-                            onClick = { scope.launch { container.settingsStore.setViewMode(ViewMode.LIST) } },
-                            label = { Text("List") },
-                            leadingIcon = {
-                                Icon(painter = painterResource(R.drawable.ic_list), contentDescription = null, modifier = Modifier.size(18.dp))
-                            },
-                        )
-                        FilterChip(
-                            selected = settings.viewMode == ViewMode.GRID,
-                            onClick = { scope.launch { container.settingsStore.setViewMode(ViewMode.GRID) } },
-                            label = { Text("Grid") },
-                            leadingIcon = {
-                                Icon(painter = painterResource(R.drawable.ic_grid), contentDescription = null, modifier = Modifier.size(18.dp))
-                            },
-                        )
-                    }
+                    Spacer(Modifier.height(8.dp))
+                    SingleChoiceConnectedGroup(
+                        options = ViewMode.entries,
+                        selected = settings.viewMode,
+                        onSelect = { mode -> scope.launch { container.settingsStore.setViewMode(mode) } },
+                        labelOf = { mode -> if (mode == ViewMode.LIST) "List" else "Grid" },
+                        iconOf = { mode -> if (mode == ViewMode.LIST) R.drawable.ic_list else R.drawable.ic_grid },
+                    )
                     HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
                     Text("Sort by", style = MaterialTheme.typography.titleSmall)
                     Spacer(Modifier.height(6.dp))
@@ -222,6 +236,11 @@ fun SettingsScreen(
                                     }
                                 },
                                 label = { Text(field.label) },
+                                leadingIcon = if (settings.sortOrder.field == field) {
+                                    { Icon(painter = painterResource(R.drawable.ic_check), contentDescription = null, modifier = Modifier.size(18.dp)) }
+                                } else {
+                                    null
+                                },
                             )
                         }
                     }
@@ -243,27 +262,17 @@ fun SettingsScreen(
                     }
                     Spacer(Modifier.height(8.dp))
                     Text("Direction", style = MaterialTheme.typography.titleSmall)
-                    Spacer(Modifier.height(6.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = settings.sortOrder.direction == SortDirection.ASCENDING,
-                            onClick = {
-                                scope.launch {
-                                    container.settingsStore.setSortOrder(settings.sortOrder.copy(direction = SortDirection.ASCENDING))
-                                }
-                            },
-                            label = { Text("Ascending") },
-                        )
-                        FilterChip(
-                            selected = settings.sortOrder.direction == SortDirection.DESCENDING,
-                            onClick = {
-                                scope.launch {
-                                    container.settingsStore.setSortOrder(settings.sortOrder.copy(direction = SortDirection.DESCENDING))
-                                }
-                            },
-                            label = { Text("Descending") },
-                        )
-                    }
+                    Spacer(Modifier.height(8.dp))
+                    SingleChoiceConnectedGroup(
+                        options = SortDirection.entries,
+                        selected = settings.sortOrder.direction,
+                        onSelect = { direction ->
+                            scope.launch {
+                                container.settingsStore.setSortOrder(settings.sortOrder.copy(direction = direction))
+                            }
+                        },
+                        labelOf = { direction -> if (direction == SortDirection.ASCENDING) "Ascending" else "Descending" },
+                    )
                 }
             }
 
@@ -276,19 +285,13 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Spacer(Modifier.height(8.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        TimestampFormat.entries.forEach { format ->
-                            FilterChip(
-                                selected = settings.timestampFormat == format,
-                                onClick = { scope.launch { container.settingsStore.setTimestampFormat(format) } },
-                                label = { Text(format.label) },
-                            )
-                        }
-                    }
+                    Spacer(Modifier.height(10.dp))
+                    SingleChoiceConnectedGroup(
+                        options = TimestampFormat.entries,
+                        selected = settings.timestampFormat,
+                        onSelect = { format -> scope.launch { container.settingsStore.setTimestampFormat(format) } },
+                        labelOf = { it.label },
+                    )
                     Spacer(Modifier.height(8.dp))
                     Text(
                         text = when (settings.timestampFormat) {
@@ -311,19 +314,13 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Spacer(Modifier.height(8.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        RefreshControls.entries.forEach { controls ->
-                            FilterChip(
-                                selected = settings.refreshControls == controls,
-                                onClick = { scope.launch { container.settingsStore.setRefreshControls(controls) } },
-                                label = { Text(controls.label) },
-                            )
-                        }
-                    }
+                    Spacer(Modifier.height(10.dp))
+                    SingleChoiceConnectedGroup(
+                        options = RefreshControls.entries,
+                        selected = settings.refreshControls,
+                        onSelect = { controls -> scope.launch { container.settingsStore.setRefreshControls(controls) } },
+                        labelOf = { it.label },
+                    )
                     Spacer(Modifier.height(8.dp))
                     Text(
                         text = when (settings.refreshControls) {
@@ -345,7 +342,7 @@ fun SettingsScreen(
                             tint = if (accessGranted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                             size = 42.dp,
                             iconSize = 22.dp,
-                            shape = RoundedCornerShape(14.dp),
+                            shape = MaterialTheme.shapes.medium,
                         )
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -388,7 +385,7 @@ fun SettingsScreen(
                     )
                     Spacer(Modifier.height(10.dp))
                     Surface(
-                        shape = RoundedCornerShape(20.dp),
+                        shape = MaterialTheme.shapes.largeIncreased,
                         color = if (serverState.running) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
                         contentColor = if (serverState.running) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.fillMaxWidth(),
@@ -419,7 +416,7 @@ fun SettingsScreen(
                     }
                     Spacer(Modifier.height(10.dp))
                     Surface(
-                        shape = RoundedCornerShape(20.dp),
+                        shape = MaterialTheme.shapes.largeIncreased,
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -444,6 +441,8 @@ fun SettingsScreen(
                             onValueChange = { value -> if (value.length <= 5 && value.all { it.isDigit() }) serverPort = value },
                             label = { Text("Port") },
                             singleLine = true,
+                            shape = MaterialTheme.shapes.large,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             enabled = !serverState.running,
                             modifier = Modifier.weight(1f),
                         )
@@ -452,6 +451,7 @@ fun SettingsScreen(
                             onValueChange = { serverUser = it },
                             label = { Text("Username") },
                             singleLine = true,
+                            shape = MaterialTheme.shapes.large,
                             enabled = !serverState.running,
                             modifier = Modifier.weight(1.5f),
                         )
@@ -462,6 +462,9 @@ fun SettingsScreen(
                         onValueChange = { serverPassword = it },
                         label = { Text("Password") },
                         singleLine = true,
+                        shape = MaterialTheme.shapes.large,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         enabled = !serverState.running,
                         supportingText = { Text("Leave username and password blank to disable authentication.") },
                         modifier = Modifier.fillMaxWidth(),
@@ -533,6 +536,7 @@ fun SettingsScreen(
                     )
                 }
             }
+            }
         }
     }
 
@@ -559,11 +563,11 @@ private fun SettingsSection(
     Column {
         Text(
             text = title,
-            style = MaterialTheme.typography.titleLarge,
+            style = MaterialTheme.typography.titleLargeEmphasized,
             modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 8.dp),
         )
         Surface(
-            shape = RoundedCornerShape(28.dp),
+            shape = MaterialTheme.shapes.extraLarge,
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             tonalElevation = 1.dp,
             modifier = Modifier.fillMaxWidth(),

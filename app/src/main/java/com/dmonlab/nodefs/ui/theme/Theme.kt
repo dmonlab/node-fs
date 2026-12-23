@@ -6,11 +6,13 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.ShapeDefaults
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.expressiveLightColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
@@ -36,7 +38,7 @@ val LocalDynamicColorActive = compositionLocalOf { false }
  * devices use Material You dynamic colour by default (see [dynamicColor]); when dynamic colour is
  * disabled or unavailable this brand scheme keeps the app recognizable across devices.
  */
-private val NodeFsLightScheme: ColorScheme = expressiveLightColorScheme().copy(
+private val NodeFsLightScheme: ColorScheme = lightColorScheme(
     primary = Color(0xFF34428A),
     onPrimary = Color(0xFFFFFFFF),
     primaryContainer = Color(0xFFD9E1FF),
@@ -50,10 +52,13 @@ private val NodeFsLightScheme: ColorScheme = expressiveLightColorScheme().copy(
     onTertiary = Color(0xFFFFFFFF),
     tertiaryContainer = Color(0xFFFFDAD1),
     onTertiaryContainer = Color(0xFF3B0A00),
+    background = Color(0xFFFAF8FF),
+    onBackground = Color(0xFF1A1B23),
     surface = Color(0xFFFAF8FF),
     onSurface = Color(0xFF1A1B23),
     surfaceVariant = Color(0xFFE2E1EC),
     onSurfaceVariant = Color(0xFF454652),
+    surfaceTint = Color(0xFF34428A),
     outline = Color(0xFF767683),
     outlineVariant = Color(0xFFC6C5D3),
     inverseSurface = Color(0xFF2F3039),
@@ -62,6 +67,8 @@ private val NodeFsLightScheme: ColorScheme = expressiveLightColorScheme().copy(
     onError = Color(0xFFFFFFFF),
     errorContainer = Color(0xFFFFDAD6),
     onErrorContainer = Color(0xFF410002),
+    surfaceBright = Color(0xFFFAF8FF),
+    surfaceDim = Color(0xFFDAD9E4),
     surfaceContainerLowest = Color(0xFFFFFFFF),
     surfaceContainerLow = Color(0xFFF3F2FB),
     surfaceContainer = Color(0xFFEDECF6),
@@ -106,17 +113,29 @@ private val NodeFsDarkScheme: ColorScheme = darkColorScheme(
     surfaceContainerHighest = Color(0xFF32343E),
 )
 
+private val NodeFsShapes: Shapes = Shapes(
+    extraSmall = ShapeDefaults.ExtraSmall,
+    small = ShapeDefaults.Small,
+    medium = ShapeDefaults.Medium,
+    large = ShapeDefaults.Large,
+    largeIncreased = ShapeDefaults.LargeIncreased,
+    extraLarge = ShapeDefaults.ExtraLarge,
+    extraLargeIncreased = ShapeDefaults.ExtraLargeIncreased,
+    extraExtraLarge = ShapeDefaults.ExtraExtraLarge,
+)
+
 private val NodeFsTypography: Typography = Typography().let { base ->
     base.copy(
-        displayLarge = base.displayLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = (-1).sp),
-        displayMedium = base.displayMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
-        displaySmall = base.displaySmall.copy(fontWeight = FontWeight.Bold),
-        headlineLarge = base.headlineLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp),
-        headlineMedium = base.headlineMedium.copy(fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp),
-        headlineSmall = base.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
-        titleLarge = base.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-        titleMedium = base.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-        labelLarge = base.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+        displayLargeEmphasized = base.displayLargeEmphasized.copy(fontWeight = FontWeight.Bold, letterSpacing = (-1).sp),
+        displayMediumEmphasized = base.displayMediumEmphasized.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
+        displaySmallEmphasized = base.displaySmallEmphasized.copy(fontWeight = FontWeight.Bold),
+        headlineLargeEmphasized = base.headlineLargeEmphasized.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp),
+        headlineMediumEmphasized = base.headlineMediumEmphasized.copy(fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp),
+        headlineSmallEmphasized = base.headlineSmallEmphasized.copy(fontWeight = FontWeight.SemiBold),
+        titleLargeEmphasized = base.titleLargeEmphasized.copy(fontWeight = FontWeight.SemiBold),
+        titleMediumEmphasized = base.titleMediumEmphasized.copy(fontWeight = FontWeight.SemiBold),
+        titleSmallEmphasized = base.titleSmallEmphasized.copy(fontWeight = FontWeight.SemiBold),
+        labelLargeEmphasized = base.labelLargeEmphasized.copy(fontWeight = FontWeight.SemiBold),
     )
 }
 
@@ -155,6 +174,7 @@ fun NodeFsTheme(
         MaterialExpressiveTheme(
             colorScheme = colorScheme,
             motionScheme = MotionScheme.expressive(),
+            shapes = NodeFsShapes,
             typography = NodeFsTypography,
             content = content,
         )

@@ -12,23 +12,22 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -109,7 +108,7 @@ fun TextInputDialog(
             onValueChange = { value = it; error = null },
             label = { Text(label) },
             singleLine = true,
-            shape = RoundedCornerShape(16.dp),
+            shape = MaterialTheme.shapes.large,
             isError = error != null,
             supportingText = {
                 when {
@@ -156,7 +155,7 @@ fun NewFileDialog(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Surface(
-                shape = RoundedCornerShape(24.dp),
+                shape = MaterialTheme.shapes.largeIncreased,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -191,7 +190,7 @@ fun NewFileDialog(
                 onValueChange = { fileName = it; error = null },
                 label = { Text("File name") },
                 singleLine = true,
-                shape = RoundedCornerShape(16.dp),
+                shape = MaterialTheme.shapes.large,
                 isError = error != null,
                 supportingText = {
                     Text(error ?: "Extension ${template.extension} is added if you omit one.")
@@ -246,7 +245,7 @@ fun CompressDialog(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Surface(
-                shape = RoundedCornerShape(24.dp),
+                shape = MaterialTheme.shapes.largeIncreased,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -276,7 +275,7 @@ fun CompressDialog(
                 onValueChange = { archiveName = it; error = null },
                 label = { Text("Archive name") },
                 singleLine = true,
-                shape = RoundedCornerShape(16.dp),
+                shape = MaterialTheme.shapes.large,
                 isError = error != null,
                 supportingText = {
                     Text(error ?: "Final name: ${ArchiveFormat.withFormatExtension(archiveName, format)}")
@@ -291,7 +290,7 @@ fun CompressDialog(
                     onValueChange = { password = it },
                     label = { Text("Password (optional)") },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = MaterialTheme.shapes.large,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { submit() }),
@@ -300,7 +299,7 @@ fun CompressDialog(
                 )
             }
             Surface(
-                shape = RoundedCornerShape(20.dp),
+                shape = MaterialTheme.shapes.largeIncreased,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -385,7 +384,7 @@ private fun buildFolderStack(startPath: String, roots: List<StorageRoot>): List<
  * Folder-only destination chooser. It walks real directories (never virtual collections) and lets
  * the user switch volumes or climb to a parent with the trail of folder chips.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun FolderPickerSheet(
     title: String,
@@ -431,7 +430,6 @@ fun FolderPickerSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        modifier = Modifier.navigationBarsPadding(),
     ) {
         Column(
             modifier = Modifier
@@ -472,7 +470,7 @@ fun FolderPickerSheet(
                 Spacer(Modifier.height(4.dp))
             }
             Surface(
-                shape = RoundedCornerShape(20.dp),
+                shape = MaterialTheme.shapes.largeIncreased,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -514,7 +512,7 @@ fun FolderPickerSheet(
             ) {
                 when {
                     loading -> Box(Modifier.fillMaxWidth().height(180.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
+                        LoadingIndicator()
                     }
                     error != null -> Column(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
@@ -550,7 +548,7 @@ fun FolderPickerSheet(
                         items(folders, key = { it.path }) { folder ->
                             Surface(
                                 onClick = { trail = trail + folder.path },
-                                shape = RoundedCornerShape(18.dp),
+                                shape = MaterialTheme.shapes.large,
                                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
@@ -636,7 +634,7 @@ fun PasswordInputDialog(
                 onValueChange = { password = it; error = null },
                 label = { Text("Password") },
                 singleLine = true,
-                shape = RoundedCornerShape(16.dp),
+                shape = MaterialTheme.shapes.large,
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Password,
@@ -653,7 +651,7 @@ fun PasswordInputDialog(
                     onValueChange = { confirmation = it; error = null },
                     label = { Text("Confirm password") },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = MaterialTheme.shapes.large,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { submit() }),

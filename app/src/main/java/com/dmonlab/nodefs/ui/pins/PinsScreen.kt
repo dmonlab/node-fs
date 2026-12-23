@@ -1,12 +1,11 @@
 package com.dmonlab.nodefs.ui.pins
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -14,12 +13,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeTopAppBar
+import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -41,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dmonlab.nodefs.R
 import com.dmonlab.nodefs.data.model.Bookmark
+import com.dmonlab.nodefs.ui.components.CenteredMaxWidthBox
 import com.dmonlab.nodefs.ui.components.EmptyState
 import com.dmonlab.nodefs.ui.components.NodeFsIconTile
 import com.dmonlab.nodefs.ui.components.fileIconRes
@@ -52,6 +52,7 @@ import java.io.File
 fun PinsScreen(
     viewModel: PinsViewModel,
     onOpenBookmark: (Bookmark) -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
@@ -68,67 +69,76 @@ fun PinsScreen(
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            LargeTopAppBar(
-                title = { Text("Pinned") },
+            LargeFlexibleTopAppBar(
+                title = { Text(stringResource(R.string.title_pinned)) },
+                actions = {
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_settings),
+                            contentDescription = stringResource(R.string.cd_settings),
+                        )
+                    }
+                },
                 scrollBehavior = scrollBehavior,
             )
         },
     ) { padding ->
-        if (state.bookmarks.isEmpty()) {
-            EmptyState(
-                icon = R.drawable.ic_bookmark_border,
-                title = "Nothing pinned yet",
-                message = "Pin folders, individual files, remote folders or mounts with the Pin action to keep them one tap away.",
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(padding)
-                    .padding(top = 56.dp),
-            )
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                item(key = "pin-categories") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        categories.forEach { option ->
-                            val count = when (option) {
-                                "Folders" -> state.bookmarks.count { it.remoteId == null && it.isDirectory }
-                                "Files" -> state.bookmarks.count { it.remoteId == null && !it.isDirectory }
-                                "Remote" -> state.bookmarks.count { it.remoteId != null }
-                                else -> state.bookmarks.size
+        CenteredMaxWidthBox(modifier = Modifier.padding(padding)) {
+            if (state.bookmarks.isEmpty()) {
+                EmptyState(
+                    icon = R.drawable.ic_bookmark_border,
+                    title = "Nothing pinned yet",
+                    message = "Pin folders, individual files, remote folders or mounts with the Pin action to keep them one tap away.",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 56.dp),
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    item(key = "pin-categories") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            categories.forEach { option ->
+                                val count = when (option) {
+                                    "Folders" -> state.bookmarks.count { it.remoteId == null && it.isDirectory }
+                                    "Files" -> state.bookmarks.count { it.remoteId == null && !it.isDirectory }
+                                    "Remote" -> state.bookmarks.count { it.remoteId != null }
+                                    else -> state.bookmarks.size
+                                }
+                                FilterChip(
+                                    selected = category == option,
+                                    onClick = { category = option },
+                                    label = { Text("$option ($count)") },
+                                )
                             }
-                            FilterChip(
-                                selected = category == option,
-                                onClick = { category = option },
-                                label = { Text("$option ($count)") },
+                        }
+                    }
+                    if (visibleBookmarks.isEmpty()) {
+                        item(key = "pin-filter-empty") {
+                            Text(
+                                text = "No pins in this category yet.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 16.dp),
                             )
                         }
                     }
-                }
-                if (visibleBookmarks.isEmpty()) {
-                    item(key = "pin-filter-empty") {
-                        Text(
-                            text = "No pins in this category yet.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 16.dp),
+                    items(visibleBookmarks, key = { it.id }) { bookmark ->
+                        PinnedCard(
+                            bookmark = bookmark,
+                            subtitle = pinnedSubtitle(bookmark, state.rootLabels),
+                            onClick = { onOpenBookmark(bookmark) },
+                            onUnpin = { viewModel.unpin(bookmark) },
                         )
                     }
-                }
-                items(visibleBookmarks, key = { it.id }) { bookmark ->
-                    PinnedCard(
-                        bookmark = bookmark,
-                        subtitle = pinnedSubtitle(bookmark, state.rootLabels),
-                        onClick = { onOpenBookmark(bookmark) },
-                        onUnpin = { viewModel.unpin(bookmark) },
-                    )
                 }
             }
         }
@@ -169,7 +179,7 @@ private fun PinnedCard(
     val tint = if (remote) MaterialTheme.colorScheme.primary else kindTint(bookmark.kind)
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(24.dp),
+        shape = MaterialTheme.shapes.largeIncreased,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         tonalElevation = 1.dp,
         modifier = Modifier.fillMaxWidth(),
@@ -183,7 +193,7 @@ private fun PinnedCard(
                 tint = tint,
                 size = 48.dp,
                 iconSize = 26.dp,
-                shape = RoundedCornerShape(16.dp),
+                shape = MaterialTheme.shapes.large,
             )
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
